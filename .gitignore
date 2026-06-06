@@ -1,0 +1,119 @@
+# =============================================================================
+# Node.js — Backend
+# =============================================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn/
+
+# =============================================================================
+# Variáveis de ambiente — NUNCA versionar segredos
+# =============================================================================
+.env
+.env.local
+.env.production
+# .env.example é mantido intencionalmente (template sem segredos)
+
+# =============================================================================
+# Logs
+# =============================================================================
+logs/
+*.log
+
+# =============================================================================
+# Build / dist
+# =============================================================================
+dist/
+build/
+out/
+
+# =============================================================================
+# Flutter / Dart
+# =============================================================================
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+CERES_FRONTEND/build/
+CERES_FRONTEND/coverage/
+**/doc/api/
+app.*.symbols
+app.*.map.json
+
+# Android build artifacts
+CERES_FRONTEND/android/app/debug/
+CERES_FRONTEND/android/app/profile/
+CERES_FRONTEND/android/app/release/
+CERES_FRONTEND/android/.gradle/
+CERES_FRONTEND/android/local.properties
+CERES_FRONTEND/android/key.properties
+
+# iOS
+CERES_FRONTEND/ios/Pods/
+CERES_FRONTEND/ios/.symlinks/
+CERES_FRONTEND/ios/Flutter/.last_build_id
+
+# =============================================================================
+# Docker — dados persistidos localmente
+# =============================================================================
+CERES_BACKEND/mosquitto/data/
+CERES_BACKEND/mosquitto/log/
+# volumes do Docker são gerenciados pelo daemon; não versionar dados de pg_data
+
+# =============================================================================
+# Configurações locais do Claude Code
+# =============================================================================
+.claude/
+
+# =============================================================================
+# IDEs
+# =============================================================================
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+
+# =============================================================================
+# Sistema operacional
+# =============================================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+*~
+
+# =============================================================================
+# Credenciais AWS (segurança extra)
+# =============================================================================
+*.pem
+*.key
+credentials
+aws_credentials
+
+# =============================================================================
+# Artefatos / binários que não devem ser versionados
+# =============================================================================
+*.zip
+*.rar
+CERES_BACKEND/kubectl
+CERES_BACKEND/kubectl.sha256
+# Lottie/JSON de logo gigante (não usado pelo app; excede o limite de 100MB do GitHub)
+CERES_FRONTEND/assets/logo/Símbolo-Ceres-1.json
+
+# =============================================================================
+# Outros
+# =============================================================================
+*.class
+*.pyc
+*.swp
+.history
+.buildlog/
+migrate_working_dir/

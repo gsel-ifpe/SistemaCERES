@@ -1,0 +1,27 @@
+
+import { DataTypes } from 'sequelize';
+import { sequelize } from '../config/db.js';
+import { User } from './User.js';
+
+export const Device = sequelize.define('Device', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  name: { type: DataTypes.STRING },
+  device_code: { type: DataTypes.STRING, unique: true },
+  location: { type: DataTypes.STRING },
+  // Tipo de instalação: 'campo' (lavoura aberta) ou 'estufa'
+  type: { type: DataTypes.STRING, defaultValue: 'campo' },
+  status: { type: DataTypes.STRING, defaultValue: 'inativo' },
+  // Última vez que o device enviou telemetria/heartbeat.
+  // O status "online" é derivado deste campo (ver device.controller),
+  // de forma que reinícios do servidor NÃO deixam o device preso em "online".
+  last_seen: { type: DataTypes.DATE, allowNull: true },
+  soft_delete: { type: DataTypes.BOOLEAN, defaultValue: false }
+}, {
+  tableName: 'devices',
+  timestamps: true,
+  createdAt: 'created_at',
+  updatedAt: 'updated_at'
+});
+
+Device.belongsTo(User, { foreignKey: 'user_id' });
+User.hasMany(Device, { foreignKey: 'user_id' });

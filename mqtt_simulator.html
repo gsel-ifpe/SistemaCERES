@@ -1,0 +1,274 @@
+
+<h2 class="sr-only">Simulador MQTT — Smart Irrigation Backend</h2>
+
+<style>
+* { box-sizing: border-box; }
+.sim-wrap { padding: 1rem 0; font-size: 13px; }
+.card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1rem 1.25rem; margin-bottom: 12px; }
+.row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.row label { color: var(--color-text-secondary); width: 140px; flex-shrink: 0; }
+.row input[type=range] { flex: 1; }
+.val { font-weight: 500; min-width: 48px; text-align: right; font-size: 13px; }
+.sec-label { font-size: 11px; font-weight: 500; letter-spacing: 0.07em; color: var(--color-text-secondary); margin: 0 0 10px; }
+.conn-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.conn-input { flex: 1; font-size: 12px; padding: 5px 8px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: transparent; color: var(--color-text-primary); font-family: var(--font-mono); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: #E24B4A; }
+.dot.on { background: #1D9E75; animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+.log { background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 10px 12px; font-family: var(--font-mono); font-size: 11px; height: 150px; overflow-y: auto; }
+.log-line { margin: 2px 0; }
+.ok { color: #1D9E75; } .err { color: #E24B4A; } .inf { color: var(--color-text-secondary); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.line-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.line-card { background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 8px 10px; }
+.line-card .ln { font-weight: 500; font-size: 12px; margin-bottom: 4px; }
+.line-card .hum { font-size: 18px; font-weight: 500; }
+.line-card .vstate { font-size: 11px; margin-top: 2px; }
+.open-v { color: #1D9E75; } .closed-v { color: var(--color-text-secondary); }
+.badge { font-size: 10px; padding: 2px 7px; border-radius: 99px; font-weight: 500; }
+.badge-on { background: #E1F5EE; color: #0F6E56; }
+.badge-off { background: var(--color-background-secondary); color: var(--color-text-secondary); border: 0.5px solid var(--color-border-tertiary); }
+.scene-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+</style>
+
+<div class="sim-wrap">
+
+<div class="card">
+  <p class="sec-label">CONEXÃO MQTT WEBSOCKET</p>
+  <div class="conn-row">
+    <input class="conn-input" id="broker" value="ws://localhost:9001" placeholder="ws://host:porta" />
+    <input class="conn-input" id="devid" value="3J9pR7" placeholder="device_id" style="max-width:110px;" />
+    <button id="connbtn" onclick="toggleConn()">Conectar</button>
+  </div>
+  <div style="display:flex;align-items:center;gap:6px;">
+    <span class="dot" id="dot"></span>
+    <span style="font-size:12px;color:var(--color-text-secondary);" id="connlabel">Desconectado — modo local (log apenas)</span>
+  </div>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <p class="sec-label">AJUSTE GLOBAL DAS LINHAS</p>
+    <div class="row"><label>Umidade base (%)</label><input type="range" min="0" max="100" step="1" value="48" id="sl-hum" oninput="updateBase('hum',this.value,'%')"><span class="val" id="sv-hum">48%</span></div>
+    <div class="row"><label>Variação entre linhas</label><input type="range" min="0" max="20" step="1" value="8" id="sl-var" oninput="updateBase('var',this.value,'')"><span class="val" id="sv-var">±8%</span></div>
+    <div class="row"><label>Intervalo de envio</label><input type="range" min="1" max="30" step="1" value="5" id="sl-int" oninput="document.getElementById('sv-int').textContent=this.value+'s'"><span class="val" id="sv-int">5s</span></div>
+    <div style="display:flex;gap:8px;margin-top:10px;">
+      <button id="autobtn" onclick="toggleAuto()">▶ Iniciar automático</button>
+      <button onclick="sendOnce()">Enviar uma vez</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="sec-label">CENÁRIOS RÁPIDOS</p>
+    <div class="scene-row">
+      <button onclick="applyScene('seco')">Solo seco</button>
+      <button onclick="applyScene('umido')">Solo úmido</button>
+      <button onclick="applyScene('chuva')">Chuva</button>
+      <button onclick="applyScene('calor')">Calor extremo</button>
+    </div>
+    <div style="margin-top:14px;">
+      <p class="sec-label">VÁLVULAS (clique para alternar)</p>
+      <div id="valve-grid" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <p class="sec-label">PRÉVIA DO PAYLOAD — LINHAS</p>
+  <div class="line-grid" id="line-grid"></div>
+</div>
+
+<div class="card">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+    <p class="sec-label" style="margin:0;">LOG MQTT</p>
+    <button onclick="document.getElementById('log').innerHTML=''" style="font-size:11px;">Limpar</button>
+  </div>
+  <div class="log" id="log"></div>
+</div>
+
+</div>
+
+<script>
+let mqttClient = null;
+let autoTimer = null;
+let autoOn = false;
+
+const NUM_LINES = 9;
+const SENSORS_PER_LINE = [3,2,2,2,2,2,2,1,1];
+
+let baseHum = 48;
+let variation = 8;
+let valves = Array(NUM_LINES).fill(false);
+
+function getDeviceId() { return document.getElementById('devid').value.trim() || '3J9pR7'; }
+
+function lineHumidity(i) {
+  const offset = (Math.random() - 0.5) * variation * 2;
+  return Math.min(100, Math.max(0, baseHum + offset));
+}
+
+function sensorHumidity(lineHum) {
+  const spread = variation * 0.5;
+  return Math.min(100, Math.max(0, lineHum + (Math.random()-0.5)*spread*2));
+}
+
+function buildPayload() {
+  const lines = [];
+  for (let i = 0; i < NUM_LINES; i++) {
+    const avg = parseFloat(lineHumidity(i).toFixed(1));
+    const sensors = [];
+    const count = SENSORS_PER_LINE[i];
+    let sensorId = lines.reduce((a,l)=>a+l.sensors.length,0)+1;
+    for (let j = 0; j < count; j++) {
+      sensors.push({ sensor_id: sensorId++, humidity: parseFloat(sensorHumidity(avg).toFixed(1)) });
+    }
+    lines.push({ line_id: i+1, avg_humidity: avg, valve_state: valves[i], sensors });
+  }
+  return {
+    device_id: getDeviceId(),
+    timestamp: new Date().toISOString(),
+    rtc_synced: true,
+    connectivity: { wifi: true, aws: !!mqttClient?.connected },
+    lines,
+  };
+}
+
+function renderLines(payload) {
+  const grid = document.getElementById('line-grid');
+  grid.innerHTML = payload.lines.map(l => `
+    <div class="line-card">
+      <div class="ln">Linha ${l.line_id} <span class="badge ${l.valve_state ? 'badge-on':'badge-off'}">${l.valve_state ? 'Aberta':'Fechada'}</span></div>
+      <div class="hum">${l.avg_humidity.toFixed(1)}<span style="font-size:12px;font-weight:400;color:var(--color-text-secondary);">%</span></div>
+      <div class="vstate" style="font-size:10px;color:var(--color-text-secondary);">${l.sensors.length} sensor${l.sensors.length>1?'es':''}</div>
+    </div>
+  `).join('');
+}
+
+function renderValveButtons() {
+  const grid = document.getElementById('valve-grid');
+  grid.innerHTML = valves.map((v,i) => `
+    <button onclick="toggleValve(${i})" class="badge ${v ? 'badge-on':'badge-off'}" style="cursor:pointer;font-size:11px;padding:4px 10px;">
+      L${i+1} ${v ? 'Aberta':'Fechada'}
+    </button>
+  `).join('');
+}
+
+function toggleValve(i) {
+  valves[i] = !valves[i];
+  renderValveButtons();
+}
+
+function updateBase(key, val) {
+  if (key === 'hum') { baseHum = parseInt(val); document.getElementById('sv-hum').textContent = val+'%'; }
+  if (key === 'var') { variation = parseInt(val); document.getElementById('sv-var').textContent = '±'+val+'%'; }
+}
+
+function applyScene(s) {
+  const scenes = {
+    seco:  { hum: 15, var: 5,  valves: [false,false,false,false,false,false,false,false,false] },
+    umido: { hum: 78, var: 8,  valves: [true,true,false,true,false,true,true,false,true] },
+    chuva: { hum: 92, var: 4,  valves: [false,false,false,false,false,false,false,false,false] },
+    calor: { hum: 10, var: 4,  valves: [true,true,true,true,true,true,true,true,true] },
+  };
+  const sc = scenes[s]; if (!sc) return;
+  baseHum = sc.hum; variation = sc.var;
+  valves = [...sc.valves];
+  document.getElementById('sl-hum').value = sc.hum;
+  document.getElementById('sv-hum').textContent = sc.hum+'%';
+  document.getElementById('sl-var').value = sc.var;
+  document.getElementById('sv-var').textContent = '±'+sc.var+'%';
+  renderValveButtons();
+  log(`Cenário aplicado: ${s}`, 'inf');
+  sendOnce();
+}
+
+function sendOnce() {
+  const payload = buildPayload();
+  renderLines(payload);
+  const topic = `sensors/${getDeviceId()}/telemetry`;
+  const json = JSON.stringify(payload);
+  const ts = new Date().toLocaleTimeString();
+  if (mqttClient && mqttClient.connected) {
+    mqttClient.publish(topic, json, { qos: 1 }, err => {
+      if (err) log(`[${ts}] ERRO ao publicar: ${err.message}`, 'err');
+      else log(`[${ts}] ✓ ${topic} (${payload.lines.length} linhas)`, 'ok');
+    });
+  } else {
+    const preview = JSON.stringify(payload).substring(0, 120);
+    log(`[${ts}] LOCAL → ${topic} ${preview}...`, 'inf');
+  }
+}
+
+function toggleAuto() {
+  autoOn = !autoOn;
+  const btn = document.getElementById('autobtn');
+  if (autoOn) {
+    btn.textContent = '⏹ Parar automático';
+    const interval = parseInt(document.getElementById('sl-int').value) * 1000;
+    sendOnce();
+    autoTimer = setInterval(() => { drift(); sendOnce(); }, interval);
+  } else {
+    btn.textContent = '▶ Iniciar automático';
+    clearInterval(autoTimer);
+  }
+}
+
+function drift() {
+  baseHum = Math.min(100, Math.max(0, baseHum + (Math.random()-0.5)*3));
+  document.getElementById('sl-hum').value = Math.round(baseHum);
+  document.getElementById('sv-hum').textContent = Math.round(baseHum)+'%';
+}
+
+function toggleConn() {
+  if (mqttClient && mqttClient.connected) {
+    mqttClient.end(); mqttClient = null; setConn(false); return;
+  }
+  const url = document.getElementById('broker').value.trim();
+  log(`Conectando em ${url}...`, 'inf');
+  try {
+    if (typeof mqtt === 'undefined') { log('Lib MQTT não carregada.', 'err'); return; }
+    mqttClient = mqtt.connect(url);
+    mqttClient.on('connect', () => {
+      setConn(true);
+      mqttClient.subscribe(`devices/${getDeviceId()}/command`, { qos: 1 });
+      log(`Conectado. Subscrito em devices/${getDeviceId()}/command`, 'ok');
+    });
+    mqttClient.on('message', (topic, msg) => {
+      const ts = new Date().toLocaleTimeString();
+      log(`[${ts}] ← ${topic}: ${msg.toString().substring(0,120)}`, 'inf');
+      try {
+        const cmd = JSON.parse(msg.toString());
+        if (cmd.command === 'valve' && cmd.line_id) {
+          valves[cmd.line_id - 1] = cmd.state === 'open';
+          renderValveButtons();
+          log(`Válvula Linha ${cmd.line_id} → ${cmd.state}`, 'ok');
+        }
+      } catch(_) {}
+    });
+    mqttClient.on('error', err => { log(`Erro: ${err.message}`, 'err'); setConn(false); });
+    mqttClient.on('close', () => setConn(false));
+  } catch(e) { log(`Erro: ${e.message}`, 'err'); }
+}
+
+function setConn(ok) {
+  document.getElementById('dot').className = 'dot' + (ok ? ' on' : '');
+  document.getElementById('connlabel').textContent = ok ? 'Conectado ao broker MQTT' : 'Desconectado — modo local (log apenas)';
+  document.getElementById('connbtn').textContent = ok ? 'Desconectar' : 'Conectar';
+}
+
+function log(msg, cls) {
+  const box = document.getElementById('log');
+  const d = document.createElement('div');
+  d.className = 'log-line ' + (cls||'inf');
+  d.textContent = msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+renderValveButtons();
+const initPayload = buildPayload();
+renderLines(initPayload);
+log(`Simulador iniciado — device: ${getDeviceId()}`, 'inf');
+log('Clique "Enviar uma vez" para gerar um payload ou conecte ao broker.', 'inf');
+</script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
