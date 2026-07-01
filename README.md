@@ -213,10 +213,39 @@ AWS_SECRET_ACCESS_KEY=SUA_SECRET_ACCESS_KEY
 # DYNAMO_ENDPOINT=http://dynamodb-local:8000   ← comente esta linha
 ```
 
-Verifique a conexão com a tabela real:
+Crie a tabela e verifique a conexão:
 ```bash
-node scripts/check-dynamo.mjs
+node scripts/create-table.mjs   # cria sensor_data (device_id HASH + timestamp RANGE)
+node scripts/check-dynamo.mjs   # confirma conexão e mostra o schema
 ```
+
+### Conectar ao ESP32 via AWS IoT Core
+
+O backend conecta ao **IoT Core como cliente MQTT** (o IoT Core é o broker; o
+backend grava no DynamoDB). Assim o firmware do ESP32 só precisa publicar a
+telemetria e assinar o tópico de comandos — nenhuma lógica de nuvem no device.
+
+1. **Certificado do backend:** IoT Core → Segurança → Certificados → criar,
+   **ativar** e anexar uma **política** com `iot:Connect/Subscribe/Receive/Publish`.
+   Baixe os 3 arquivos para `CERES_BACKEND/certs/` como `device.pem.crt`,
+   `private.pem.key`, `AmazonRootCA1.pem`.
+2. **`.env`** (seção IoT Core):
+```dotenv
+IOT_ENDPOINT=xxxxxxxx-ats.iot.us-east-1.amazonaws.com
+IOT_CERT_PATH=/usr/src/app/certs/device.pem.crt
+IOT_KEY_PATH=/usr/src/app/certs/private.pem.key
+IOT_CA_PATH=/usr/src/app/certs/AmazonRootCA1.pem
+IOT_CLIENT_ID=ceres-backend
+MQTT_TELEMETRY_TOPIC=#          # ajuste ao tópico real do device em produção
+```
+3. Suba o backend. No log deve aparecer `✅ Conectado ao broker MQTT (AWS IoT Core ...)`.
+   O dispositivo aparece em **Dispositivos → Detectados** para cadastro.
+
+> **Comandos de válvula:** o ESP32 deve **assinar `devices/<device_id>/command`**
+> para receber abrir/fechar (manual e automação).
+>
+> 🔒 Os certificados ficam em `CERES_BACKEND/certs/` (no `.gitignore`). Em
+> produção, restrinja a política do IoT ao tópico real e rotacione as chaves.
 
 ---
 

@@ -1,6 +1,8 @@
 // lib/screens/monitoramento/MonitoramentoScreen.dart
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:teagfafdf/services/api_service.dart';
+import 'package:teagfafdf/services/realtime_service.dart';
 import 'package:teagfafdf/theme/app_theme.dart';
 import 'package:teagfafdf/widgets/app_page.dart';
 import 'package:teagfafdf/widgets/ui.dart';
@@ -19,10 +21,81 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
   bool _loadingDevices = true;
   bool _loadingReadings = false;
 
+  StreamSubscription? _rtSub;
+  String? _subscribedId;
+  bool _liveReceived = false;
+
   @override
   void initState() {
     super.initState();
+    _rtSub = RealtimeService.instance.stream.listen(_onTelemetry);
     _loadDevices();
+  }
+
+  @override
+  void dispose() {
+    _rtSub?.cancel();
+    if (_subscribedId != null) {
+      RealtimeService.instance.unsubscribe(_subscribedId!);
+    }
+    super.dispose();
+  }
+
+  void _subscribeRealtime(String? id) {
+    if (id == null || _subscribedId == id) return;
+    if (_subscribedId != null) {
+      RealtimeService.instance.unsubscribe(_subscribedId!);
+    }
+    RealtimeService.instance.subscribe(id);
+    _subscribedId = id;
+  }
+
+  // Recebe a telemetria ao vivo e atualiza a tela sem polling.
+  void _onTelemetry(Map<String, dynamic> ev) {
+    final dev = ev['device_id']?.toString();
+    if (!mounted || dev == null || dev != _selectedDeviceId) return;
+    final readTime =
+        ev['read_time']?.toString() ?? DateTime.now().toUtc().toIso8601String();
+    final lines = (ev['lines'] as List?) ?? [];
+    final synth = <Map<String, dynamic>>[];
+    for (final l in lines) {
+      final m = Map<String, dynamic>.from(l as Map);
+      synth.add({
+        'sensor_type': 'umidade_media',
+        'value': m['avg_humidity'],
+        'unit': '%',
+        'read_time': readTime,
+        'line_id': m['line_id'],
+      });
+      for (final s in (m['sensors'] as List?) ?? []) {
+        final sm = Map<String, dynamic>.from(s as Map);
+        synth.add({
+          'sensor_type': 'umidade',
+          'value': sm['humidity'],
+          'unit': '%',
+          'read_time': readTime,
+          'line_id': m['line_id'],
+          'sensor_id': sm['sensor_id'],
+        });
+      }
+    }
+    setState(() {
+      _readings = synth;
+      _liveReceived = true;
+      for (final d in _devices) {
+        if ((d['device_code'] ?? d['id'].toString()) == _selectedDeviceId) {
+          d['online'] = true;
+          d['status'] = 'online';
+          d['last_seen'] = readTime;
+          if (ev['rtc_synced'] != null) d['rtc_synced'] = ev['rtc_synced'];
+          final c = ev['connectivity'];
+          if (c is Map) {
+            if (c['wifi'] != null) d['wifi'] = c['wifi'];
+            if (c['aws'] != null) d['aws'] = c['aws'];
+          }
+        }
+      }
+    });
   }
 
   Future<void> _refresh() async {
@@ -49,6 +122,7 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
           _selectedDeviceId =
               _devices.first['device_code'] ?? _devices.first['id'].toString();
           _loadReadings();
+          _subscribeRealtime(_selectedDeviceId);
         }
       });
     } catch (_) {
@@ -87,7 +161,7 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
     return AppPage(
       title: 'Monitoramento',
       onRefresh: _refresh,
-      autoRefresh: const Duration(seconds: 12),
+      autoRefresh: const Duration(seconds: 30),
       children: [
         if (_loadingDevices)
           const Padding(
@@ -103,12 +177,14 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
           const SizedBox(height: 22),
           SectionTitle('Leituras em tempo real',
               icon: Icons.sensors,
-              trailing: _loadingReadings
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const _LiveDot()),
+              trailing: _liveReceived
+                  ? const _LiveDot()
+                  : (_loadingReadings
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const SizedBox.shrink())),
           const SizedBox(height: 14),
           if (_readings.isEmpty)
             _info(Icons.satellite_alt_outlined,
@@ -154,8 +230,12 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
                 return DropdownMenuItem(value: id, child: Text('$nome ($id)'));
               }).toList(),
               onChanged: (v) {
-                setState(() => _selectedDeviceId = v);
+                setState(() {
+                  _selectedDeviceId = v;
+                  _liveReceived = false;
+                });
                 _loadReadings();
+                _subscribeRealtime(v);
               },
             ),
           ),
@@ -175,57 +255,101 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
     final rawSeen = device['last_seen'] ?? device['updated_at'];
     final updatedAt = rawSeen != null ? _formatTs(rawSeen.toString()) : '—';
 
+    final rtc = device['rtc_synced'] as bool?;
+    final wifi = device['wifi'] as bool?;
+    final aws = device['aws'] as bool?;
+    final hasConn = rtc != null || wifi != null || aws != null;
+
     return HoverCard(
       gradient: online ? AppColors.gradVerde : null,
       color: online ? null : AppColors.superficie,
       border: !online,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: (online ? Colors.white : AppColors.verdeClaro)
-                  .withOpacity(0.18),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-            ),
-            child: Icon(online ? Icons.cloud_done : Icons.cloud_off,
-                color: online ? Colors.white : AppColors.textoFraco),
+          Row(
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: (online ? Colors.white : AppColors.verdeClaro)
+                      .withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                ),
+                child: Icon(online ? Icons.cloud_done : Icons.cloud_off,
+                    color: online ? Colors.white : AppColors.textoFraco),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_selectedDeviceId ?? '—',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: online ? Colors.white : AppColors.marrom)),
+                    const SizedBox(height: 2),
+                    Text('Última atualização: $updatedAt',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: online
+                                ? Colors.white.withOpacity(0.8)
+                                : AppColors.textoFraco)),
+                  ],
+                ),
+              ),
+              StatusPill(
+                label: online ? 'Online' : 'Offline',
+                color: online ? Colors.white : AppColors.textoFraco,
+              ),
+            ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_selectedDeviceId ?? '—',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: online ? Colors.white : AppColors.marrom)),
-                const SizedBox(height: 2),
-                Text('Última atualização: $updatedAt',
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: online
-                            ? Colors.white.withOpacity(0.8)
-                            : AppColors.textoFraco)),
-              ],
-            ),
-          ),
-          StatusPill(
-            label: online ? 'Online' : 'Offline',
-            color: online ? Colors.white : AppColors.textoFraco,
-          ),
+          if (hasConn) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _connChip('RTC', rtc, online),
+              _connChip('Wi-Fi', wifi, online),
+              _connChip('AWS', aws, online),
+            ]),
+          ],
         ],
       ),
     );
+  }
+
+  Widget _connChip(String label, bool? v, bool online) {
+    if (v == null) return const SizedBox.shrink();
+    final ok = v == true;
+    final base = online ? Colors.white : (ok ? AppColors.sucesso : AppColors.erro);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: base.withOpacity(online ? 0.18 : 0.12),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: base.withOpacity(0.4)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(ok ? Icons.check_circle : Icons.cancel, size: 12, color: base),
+        const SizedBox(width: 5),
+        Text(label,
+            style: TextStyle(
+                fontSize: 11, color: base, fontWeight: FontWeight.w600)),
+      ]),
+    );
+  }
+
+  String _fmtNum(dynamic v) {
+    final d = v is num ? v.toDouble() : double.tryParse('$v');
+    return d != null ? d.toStringAsFixed(1) : '$v';
   }
 
   List<Widget> _buildSensorCards() {
     return _latestBySensorType.entries.map((entry) {
       final type = entry.key;
       final reading = entry.value as Map<String, dynamic>;
-      final value = reading['value'];
+      final value = _fmtNum(reading['value']);
       final unit = reading['unit'] ?? '';
       final ts = reading['read_time'] ?? reading['timestamp'] ?? '';
       final media = type == 'umidade_media';

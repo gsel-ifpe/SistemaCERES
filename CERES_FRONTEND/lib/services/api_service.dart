@@ -11,6 +11,10 @@ class ApiService {
   static String? _token;
   static Map<String, dynamic>? _currentUser;
 
+  /// Base do Socket.IO (sem o sufixo /api) — ex.: http://localhost:8080
+  static String get socketBase =>
+      _base.endsWith('/api') ? _base.substring(0, _base.length - 4) : _base;
+
   // ── Token ─────────────────────────────────────────────
   static void setToken(String token) => _token = token;
   static String? get token => _token;
@@ -72,6 +76,32 @@ class ApiService {
       return data;
     }
     throw Exception('Erro ao buscar perfil');
+  }
+
+  static Future<Map<String, dynamic>> getSettings() async {
+    final res = await http.get(
+        Uri.parse('$_base/users/me/settings'), headers: _headers);
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Erro ao buscar preferências');
+  }
+
+  static Future<void> updateSettings({
+    bool? notificationsEnabled,
+    bool? deviceOffline,
+    bool? valveOpen,
+  }) async {
+    await http.put(
+      Uri.parse('$_base/users/me/settings'),
+      headers: _headers,
+      body: jsonEncode({
+        if (notificationsEnabled != null)
+          'notifications_enabled': notificationsEnabled,
+        if (deviceOffline != null) 'device_offline': deviceOffline,
+        if (valveOpen != null) 'valve_open': valveOpen,
+      }),
+    );
   }
 
   static Future<Map<String, dynamic>> updateMe(String name) async {

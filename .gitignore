@@ -13,6 +13,16 @@ yarn-error.log*
 # =============================================================================
 .env
 .env.local
+
+# =============================================================================
+# Certificados / chaves do AWS IoT Core — NUNCA versionar
+# =============================================================================
+CERES_BACKEND/certs/*
+!CERES_BACKEND/certs/.gitkeep
+*.pem
+*.pem.crt
+*.pem.key
+*.key
 .env.production
 # .env.example é mantido intencionalmente (template sem segredos)
 

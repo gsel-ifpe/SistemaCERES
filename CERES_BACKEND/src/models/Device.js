@@ -15,12 +15,21 @@ export const Device = sequelize.define('Device', {
   // O status "online" é derivado deste campo (ver device.controller),
   // de forma que reinícios do servidor NÃO deixam o device preso em "online".
   last_seen: { type: DataTypes.DATE, allowNull: true },
+  // Conectividade reportada pelo ESP32 na telemetria
+  rtc_synced: { type: DataTypes.BOOLEAN, allowNull: true },
+  wifi: { type: DataTypes.BOOLEAN, allowNull: true },
+  aws: { type: DataTypes.BOOLEAN, allowNull: true },
   soft_delete: { type: DataTypes.BOOLEAN, defaultValue: false }
 }, {
   tableName: 'devices',
   timestamps: true,
   createdAt: 'created_at',
-  updatedAt: 'updated_at'
+  updatedAt: 'updated_at',
+  // Índices para acelerar a listagem (filtro por dono e por soft_delete)
+  indexes: [
+    { fields: ['user_id'] },
+    { fields: ['soft_delete'] },
+  ],
 });
 
 Device.belongsTo(User, { foreignKey: 'user_id' });

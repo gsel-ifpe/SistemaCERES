@@ -13,6 +13,13 @@ export const sequelize = new Sequelize(
     port: process.env.PG_PORT || 5432,
     dialect: 'postgres',
     logging: false,
+    // Pool maior evita fila de requisições sob concorrência (padrão era 5).
+    pool: {
+      max: Number(process.env.PG_POOL_MAX) || 10,
+      min: 2,
+      acquire: 30000,
+      idle: 10000,
+    },
   }
 );
 

@@ -1,30 +1,83 @@
 import mqtt from 'mqtt';
+import fs from 'fs';
 import dotenv from 'dotenv';
 import logger from '../utils/logger.js';
 dotenv.config();
 
-const url = process.env.MQTT_URL || 'mqtt://localhost:1883';
 let client = null;
 
+// Tópicos que o backend escuta. O de telemetria é configurável caso o ESP32
+// publique num tópico diferente do padrão.
+const TELEMETRY_TOPIC = process.env.MQTT_TELEMETRY_TOPIC || 'sensors/+/telemetry';
+const ACK_TOPIC = process.env.MQTT_ACK_TOPIC || 'devices/+/ack';
+const HEARTBEAT_TOPIC = process.env.MQTT_HEARTBEAT_TOPIC || 'devices/+/heartbeat';
+
+// Decide o destino: IoT Core (se IOT_ENDPOINT + certificados) ou broker local.
+function buildConnection() {
+  const endpoint = process.env.IOT_ENDPOINT;
+  const certPath = process.env.IOT_CERT_PATH;
+  const keyPath = process.env.IOT_KEY_PATH;
+  const caPath = process.env.IOT_CA_PATH;
+
+  if (endpoint && certPath && keyPath && caPath) {
+    // AWS IoT Core via MQTT sobre TLS mútuo (porta 8883).
+    return {
+      url: `mqtts://${endpoint}:8883`,
+      options: {
+        // clientId SEMPRE único: o AWS IoT desconecta clientes com id repetido,
+        // o que causa loop de reconexão se o id for fixo.
+        clientId: `${process.env.IOT_CLIENT_ID || 'ceres-backend'}-${Math.random().toString(16).slice(2, 10)}`,
+        key: fs.readFileSync(keyPath),
+        cert: fs.readFileSync(certPath),
+        ca: fs.readFileSync(caPath),
+        protocol: 'mqtts',
+        reconnectPeriod: 3000,
+        connectTimeout: 15000,
+        clean: true,
+      },
+      label: `AWS IoT Core (${endpoint})`,
+    };
+  }
+
+  // Broker local (Mosquitto) — desenvolvimento / Opção A em rede local.
+  return {
+    url: process.env.MQTT_URL || 'mqtt://localhost:1883',
+    options: { reconnectPeriod: 3000, connectTimeout: 10000 },
+    label: process.env.MQTT_URL || 'mqtt://localhost:1883',
+  };
+}
+
 export function initMQTT() {
-  return new Promise((resolve, reject) => {
-    client = mqtt.connect(url, {
-      reconnectPeriod: 3000,
-      connectTimeout: 10000,
-    });
+  return new Promise((resolve) => {
+    const { url, options, label } = buildConnection();
+    logger.info(`Conectando ao broker MQTT: ${label}`);
+
+    client = mqtt.connect(url, options);
 
     client.on('connect', () => {
-      logger.info('✅ Conectado ao broker MQTT.');
-      client.subscribe('sensors/+/telemetry', { qos: 1 });
-      client.subscribe('devices/+/ack', { qos: 1 });
-      client.subscribe('devices/+/heartbeat', { qos: 1 });
-      resolve(client);
+      logger.info(`✅ Conectado ao broker MQTT (${label}).`);
+      // Se o filtro de telemetria é "#", ele já cobre ack/heartbeat — evita
+      // assinaturas redundantes (cada subscribe é um ponto de negação de política).
+      const topics = TELEMETRY_TOPIC === '#'
+        ? ['#']
+        : [TELEMETRY_TOPIC, ACK_TOPIC, HEARTBEAT_TOPIC];
+      topics.forEach((t) =>
+        client.subscribe(t, { qos: 1 }, (err, granted) => {
+          if (err) logger.error(`❌ Falha ao assinar ${t}: ${err.message}`);
+          else logger.info(`Assinado: ${(granted || []).map((g) => `${g.topic}(qos${g.qos})`).join(', ') || t}`);
+        }));
     });
 
     client.on('error', (err) => {
-      logger.error('❌ Erro na conexão MQTT:', err);
-      reject(err);
+      logger.error(`❌ Erro MQTT: ${err.message}`);
     });
+
+    client.on('close', () => logger.warn('MQTT conexão fechada (close).'));
+    client.on('reconnect', () => logger.warn('MQTT reconectando...'));
+
+    // Resolve já com o cliente criado (não bloqueia o boot esperando o connect),
+    // assim o servidor sobe mesmo se o broker demorar/estiver instável.
+    resolve(client);
   });
 }
 

@@ -3,78 +3,148 @@ import { getMqttClient } from '../config/mqtt.js';
 import { Device } from '../models/Device.js';
 import { ValveConfig } from '../models/ValveConfig.js';
 import { dynamo } from '../config/db.js';
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
+import { emitTelemetry } from '../config/socket.js';
+import { getCfg, setCfg } from '../utils/valveCache.js';
 import logger from '../utils/logger.js';
+
+// Margem para evitar a válvula "piscar" perto do limite (histerese).
+const AUTO_HYSTERESIS = 3;
 
 const TABLE = process.env.DYNAMO_TABLE || 'sensor_data';
 
-// ── Heartbeat: registra o instante do último contato ──
-// O status "online" é derivado de last_seen na leitura (device.controller),
-// então não precisamos de timers em memória nem gravar "online" fixo —
-// isso elimina o bug de dispositivo preso em "online" após reinício.
-function markOnline(device_code) {
+// ── Heartbeat com throttle ────────────────────────────
+// Não precisa gravar last_seen a cada mensagem: o status "online" usa janela
+// de 60s, então atualizar no máximo a cada 10s por device reduz a carga no
+// Postgres sob alta frequência de telemetria, sem perder precisão.
+const _lastSeenWrite = new Map();
+const LAST_SEEN_THROTTLE_MS = 10_000;
+function touchDevice(device_code, extra = {}) {
+  if (!device_code) return;
+  const now = Date.now();
+  if (now - (_lastSeenWrite.get(device_code) || 0) < LAST_SEEN_THROTTLE_MS) return;
+  _lastSeenWrite.set(device_code, now);
   Device.update(
-    { status: 'online', last_seen: new Date() },
+    { status: 'online', last_seen: new Date(), ...extra },
     { where: { device_code, soft_delete: false } }
   ).catch(() => {});
 }
+const markOnline = (device_code) => touchDevice(device_code);
 
-// Sequência para garantir unicidade da sort key quando várias leituras
-// chegam no mesmo telemetry (mesmo timestamp). Sem isso, cada PutCommand
-// sobrescrevia a leitura anterior (device_id + timestamp é a chave primária).
+// Sort key única (preserva ordenação cronológica pelo prefixo ISO).
 let _seq = 0;
 function uniqueSortKey(iso) {
   _seq = (_seq + 1) % 1_000_000;
   return `${iso}#${String(_seq).padStart(6, '0')}`;
 }
 
-// ── Salva uma leitura de sensor no DynamoDB ───────────
-async function saveSensorReading({ device_id, line_id, sensor_id, sensor_type, value, unit, timestamp }) {
-  const readTime = timestamp || new Date().toISOString();
-  await dynamo.send(new PutCommand({
-    TableName: TABLE,
-    Item: {
-      device_id,
-      // sort key única (preserva ordenação cronológica pelo prefixo ISO)
-      timestamp: uniqueSortKey(readTime),
-      // instante "limpo" para exibição no app
-      read_time: readTime,
-      id: randomUUID(),
-      line_id,
-      sensor_id,
-      sensor_type,
-      value,
-      unit,
-    },
-  }));
+function makeItem({ device_id, line_id, sensor_id, sensor_type, value, unit, readTime }) {
+  return {
+    device_id,
+    timestamp: uniqueSortKey(readTime),
+    read_time: readTime,
+    id: randomUUID(),
+    line_id,
+    sensor_id,
+    sensor_type,
+    value,
+    unit,
+  };
 }
 
-// ── Sincroniza valve_state recebido do device ─────────
-async function syncValveStates(device_code, lines) {
-  for (const line of lines) {
-    try {
-      const [config] = await ValveConfig.findOrCreate({
-        where: { device_code, line_id: line.line_id },
-        defaults: {
-          valve_state: line.valve_state,
-          automation_enabled: false,
-          humidity_limit: 40.0,
-        },
-      });
-      // Só sincroniza se não houver comando pendente
-      // (o device é a fonte de verdade do estado atual)
-      if (config.valve_state !== line.valve_state) {
-        config.valve_state = line.valve_state;
-        await config.save();
-      }
-    } catch (err) {
-      logger.error(`Erro ao sincronizar válvula linha ${line.line_id}:`, err);
+// ── Gravação em lote no DynamoDB (25 itens/lote, em paralelo) ──
+// Reduz ~26 PutCommands sequenciais por telemetria para ~2 BatchWrite
+// paralelos, com retry de itens não processados (importante na AWS).
+async function saveChunk(items) {
+  let req = { [TABLE]: items.map((Item) => ({ PutRequest: { Item } })) };
+  for (let attempt = 0; attempt < 4 && req[TABLE] && req[TABLE].length; attempt++) {
+    const out = await dynamo.send(new BatchWriteCommand({ RequestItems: req }));
+    const un = out.UnprocessedItems && out.UnprocessedItems[TABLE];
+    if (un && un.length) {
+      req = { [TABLE]: un };
+      await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
+    } else {
+      req = {};
     }
   }
 }
 
-// ── Inicializa listener ───────────────────────────────
+async function batchSave(items) {
+  const chunks = [];
+  for (let i = 0; i < items.length; i += 25) chunks.push(items.slice(i, i + 25));
+  await Promise.all(chunks.map(saveChunk));
+}
+
+// ── Sincroniza estado + AUTOMAÇÃO server-side ─────────
+// Para cada linha: (1) registra o estado reportado pelo device; (2) se a
+// automação está ligada, compara a umidade com o limite e ENVIA o comando de
+// abrir/fechar — assim funciona com o simulador e com qualquer firmware que
+// apenas obedeça comandos de válvula. Histerese evita oscilação no limite.
+async function processLines(device_code, lines) {
+  const client = getMqttClient();
+  for (const line of lines) {
+    let cfg = getCfg(device_code, line.line_id);
+    if (!cfg) {
+      try {
+        const [c] = await ValveConfig.findOrCreate({
+          where: { device_code, line_id: line.line_id },
+          defaults: {
+            valve_state: line.valve_state,
+            automation_enabled: false,
+            humidity_limit: 40.0,
+          },
+        });
+        cfg = {
+          valve_state: c.valve_state,
+          automation_enabled: c.automation_enabled,
+          humidity_limit: c.humidity_limit,
+        };
+        setCfg(device_code, line.line_id, cfg);
+      } catch (err) {
+        logger.error(`Erro ao carregar válvula linha ${line.line_id}:`, err);
+        continue;
+      }
+    }
+
+    // (1) estado reportado pelo device é a verdade do estado atual
+    if (cfg.valve_state !== line.valve_state) {
+      cfg.valve_state = line.valve_state;
+      setCfg(device_code, line.line_id, { valve_state: line.valve_state });
+      ValveConfig.update(
+        { valve_state: line.valve_state },
+        { where: { device_code, line_id: line.line_id } }
+      ).catch(() => {});
+    }
+
+    // (2) automação: decide o estado desejado e comanda se for diferente
+    if (cfg.automation_enabled && client && client.connected &&
+        typeof line.avg_humidity === 'number') {
+      const limit = cfg.humidity_limit ?? 40;
+      const h = line.avg_humidity;
+      let desired = line.valve_state;
+      if (h < limit) desired = true; // seco → abre
+      else if (h > limit + AUTO_HYSTERESIS) desired = false; // úmido o bastante → fecha
+      if (desired !== line.valve_state) {
+        client.publish(
+          `devices/${device_code}/command`,
+          JSON.stringify({
+            command: 'valve',
+            line_id: line.line_id,
+            state: desired ? 'open' : 'closed',
+            timestamp: new Date().toISOString(),
+          }),
+          { qos: 1 }
+        );
+        logger.info(
+          `Automação ${device_code} L${line.line_id}: umidade ${h}% / limite ${limit}% → ${desired ? 'ABRIR' : 'FECHAR'}`
+        );
+      }
+    }
+  }
+}
+
+// ── Listener ──────────────────────────────────────────
 const client = getMqttClient();
 
 if (!client) {
@@ -85,75 +155,106 @@ if (!client) {
       const payload = JSON.parse(message.toString());
       const parts = topic.split('/');
 
-      // sensors/<device_id>/telemetry  ← formato do seu ESP32
-      if (parts[0] === 'sensors' && parts[2] === 'telemetry') {
-        const device_id = parts[1] || payload.device_id;
+      // Telemetria: por tópico (sensors/<id>/telemetry) OU pelo formato do
+      // payload (tem device_id + lines), tolerando tópicos diferentes do ESP32.
+      const isTelemetry =
+        (parts[0] === 'sensors' && parts[2] === 'telemetry') ||
+        (Array.isArray(payload.lines) && (payload.device_id || parts[1]));
+
+      if (isTelemetry) {
+        const device_id = payload.device_id || parts[1];
         if (!device_id) return;
 
-        markOnline(device_id);
+        // Atualiza last_seen + conectividade reportada pelo ESP32
+        const conn = {};
+        if (typeof payload.rtc_synced === 'boolean') conn.rtc_synced = payload.rtc_synced;
+        if (payload.connectivity) {
+          if (typeof payload.connectivity.wifi === 'boolean') conn.wifi = payload.connectivity.wifi;
+          if (typeof payload.connectivity.aws === 'boolean') conn.aws = payload.connectivity.aws;
+        }
+        touchDevice(device_id, conn);
+        // Se o relógio do device não está sincronizado (ou sem timestamp),
+        // usa a hora do servidor para não gravar leituras com data errada.
+        const readTime =
+          payload.rtc_synced === false || !payload.timestamp
+            ? new Date().toISOString()
+            : payload.timestamp;
 
-        const ts = payload.timestamp || new Date().toISOString();
-
-        // Persiste cada sensor de cada linha
         if (Array.isArray(payload.lines)) {
-          for (const line of payload.lines) {
-            // Persiste umidade média da linha
-            await saveSensorReading({
+          // Linhas SEM sensor instalado (sensors: []) não geram leitura —
+          // evita poluir o DynamoDB/gráficos com "umidade_media: 0" inútil.
+          const linesWithSensors = payload.lines.filter(
+            (l) => Array.isArray(l.sensors) && l.sensors.length > 0
+          );
+
+          const items = [];
+          for (const line of linesWithSensors) {
+            items.push(makeItem({
               device_id,
               line_id: line.line_id,
               sensor_id: null,
               sensor_type: 'umidade_media',
               value: line.avg_humidity,
               unit: '%',
-              timestamp: ts,
-            });
-
-            // Persiste cada sensor individual
-            if (Array.isArray(line.sensors)) {
-              for (const s of line.sensors) {
-                await saveSensorReading({
-                  device_id,
-                  line_id: line.line_id,
-                  sensor_id: s.sensor_id,
-                  sensor_type: 'umidade',
-                  value: s.humidity,
-                  unit: '%',
-                  timestamp: ts,
-                });
-              }
+              readTime,
+            }));
+            for (const s of line.sensors) {
+              items.push(makeItem({
+                device_id,
+                line_id: line.line_id,
+                sensor_id: s.sensor_id,
+                sensor_type: 'umidade',
+                value: s.humidity,
+                unit: '%',
+                readTime,
+              }));
             }
           }
 
-          // Sincroniza estado das válvulas conforme reportado pelo device
-          await syncValveStates(device_id, payload.lines);
-        }
+          // Grava leituras (lote) e processa válvulas/automação em paralelo
+          await Promise.all([
+            batchSave(items),
+            processLines(device_id, payload.lines),
+          ]);
 
-        logger.info(`Telemetria processada: ${device_id} — ${payload.lines?.length ?? 0} linhas`);
+          // Empurra a telemetria em tempo real para o app (sem polling)
+          emitTelemetry(device_id, {
+            device_id,
+            read_time: readTime,
+            status: 'online',
+            rtc_synced: payload.rtc_synced,
+            connectivity: payload.connectivity,
+            lines: linesWithSensors.map((l) => ({
+              line_id: l.line_id,
+              avg_humidity: l.avg_humidity,
+              valve_state: l.valve_state,
+              sensors: l.sensors,
+            })),
+          });
+        }
       }
 
-      // devices/<device_id>/ack  ← confirmação de comando
-      if (parts[0] === 'devices' && parts[2] === 'ack') {
+      // devices/<device_id>/ack
+      else if (parts[0] === 'devices' && parts[2] === 'ack') {
         const device_id = parts[1];
         markOnline(device_id);
-
-        // Atualiza valve_state no banco com o que o device confirmou
         if (payload.valve !== undefined && payload.state !== undefined) {
           const lineNum = parseInt(String(payload.valve).replace(/\D/g, '')) || null;
           if (lineNum) {
+            const open = payload.state === 'open';
             await ValveConfig.update(
-              { valve_state: payload.state === 'open' },
+              { valve_state: open },
               { where: { device_code: device_id, line_id: lineNum } }
             );
+            setCfg(device_id, lineNum, { valve_state: open });
           }
         }
-        logger.info(`ACK recebido: ${device_id}`, payload);
       }
 
       // devices/<device_id>/heartbeat
-      if (parts[0] === 'devices' && parts[2] === 'heartbeat') {
+      else if (parts[0] === 'devices' && parts[2] === 'heartbeat') {
         markOnline(parts[1]);
       }
-
     } catch (err) {
       logger.error('Erro no mqttHandler:', err.message);
     }

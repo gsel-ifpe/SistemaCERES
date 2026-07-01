@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:teagfafdf/services/api_service.dart';
+import 'package:teagfafdf/services/notification_prefs.dart';
 import 'package:teagfafdf/theme/app_theme.dart';
 import 'package:teagfafdf/widgets/app_page.dart';
 import 'package:teagfafdf/widgets/ui.dart';
@@ -26,6 +27,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _load();
+    NotificationPrefs.instance.load();
     _timer = Timer.periodic(
         const Duration(seconds: 15), (_) => _load(silent: true));
   }

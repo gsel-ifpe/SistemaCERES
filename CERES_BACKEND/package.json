@@ -7,12 +7,13 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon --watch src --exec \"node src/server.js\"",
-    "test": "echo \"no tests\""
+    "test": "node --test test/api.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1057.0",
     "@aws-sdk/lib-dynamodb": "^3.1057.0",
     "bcrypt": "^6.0.0",
+    "compression": "^1.8.1",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",

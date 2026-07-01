@@ -4,6 +4,7 @@ import app from './app.js';
 import { connectPostgres, connectDynamo } from './config/db.js';
 import { initMQTT } from './config/mqtt.js';
 import { seedAdmin } from './utils/seedAdmin.js';
+import { setIO } from './config/socket.js';
 import logger from './utils/logger.js';
 
 const PORT = process.env.PORT || 8080;
@@ -14,10 +15,16 @@ export const io = new SocketIOServer(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
 });
 
+setIO(io);
+
 io.on('connection', (socket) => {
-  logger.info(`Socket connected: ${socket.id}`);
-  socket.on('disconnect', () => {
-    logger.info(`Socket disconnected: ${socket.id}`);
+  // Cliente se inscreve/desinscreve na sala de um device para receber
+  // a telemetria em tempo real apenas do que está olhando.
+  socket.on('subscribe', (deviceId) => {
+    if (deviceId) socket.join(`device:${deviceId}`);
+  });
+  socket.on('unsubscribe', (deviceId) => {
+    if (deviceId) socket.leave(`device:${deviceId}`);
   });
 });
 

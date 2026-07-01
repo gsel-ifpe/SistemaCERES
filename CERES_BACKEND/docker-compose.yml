@@ -4,6 +4,10 @@ services:
     env_file: .env
     ports:
       - "8080:8080"
+    volumes:
+      # Certificados do IoT Core (modo AWS). Coloque os arquivos em ./certs.
+      # Inofensivo se a pasta não existir/estiver vazia (modo local não usa).
+      - ./certs:/usr/src/app/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,5 +71,26 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # Proxy reverso com HTTPS automático (Let's Encrypt). Só sobe com o profile
+  # "proxy": defina DOMAIN e rode `docker compose --profile proxy up -d`.
+  # Requer DNS do DOMAIN apontando para o host e portas 80/443 abertas.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["proxy"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+    restart: unless-stopped
+
 volumes:
   pg_data:
+  caddy_data:
+  caddy_config:

@@ -31,6 +31,9 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
   DateTime? _end;
 
   List<dynamic> _historico = [];
+  // Comparação: outros dispositivos sobrepostos (#6)
+  final Set<String> _compareIds = {};
+  final Map<String, List<dynamic>> _compareHist = {};
   bool _loadingDevices = true;
   bool _loadingHistory = false;
   bool _downloading = false;
@@ -111,10 +114,34 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
       );
       if (!mounted) return;
       setState(() => _historico = data);
+      // Atualiza os históricos de comparação para o mesmo período
+      for (final id in _compareIds) {
+        try {
+          final d = await ApiService.getSensorHistory(id, start: _start, end: _end);
+          if (mounted) setState(() => _compareHist[id] = d);
+        } catch (_) {}
+      }
     } catch (_) {
       if (mounted && !silent) setState(() => _historico = []);
     } finally {
       if (mounted && !silent) setState(() => _loadingHistory = false);
+    }
+  }
+
+  Future<void> _toggleCompare(String id) async {
+    final adding = !_compareIds.contains(id);
+    setState(() {
+      if (adding) {
+        _compareIds.add(id);
+      } else {
+        _compareIds.remove(id);
+      }
+    });
+    if (adding && !_compareHist.containsKey(id)) {
+      try {
+        final d = await ApiService.getSensorHistory(id, start: _start, end: _end);
+        if (mounted) setState(() => _compareHist[id] = d);
+      } catch (_) {}
     }
   }
 
@@ -170,7 +197,44 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
 
   /// Séries a exibir: lista de (rótulo, dados chave→valor) conforme a seleção,
   /// já agregadas pelo intervalo escolhido (hora/dia/semana).
+  String _deviceName(String? id) {
+    for (final d in _devices) {
+      if ((d['device_code'] ?? d['id'].toString()) == id) {
+        return (d['name'] as String?) ?? id ?? '—';
+      }
+    }
+    return id ?? '—';
+  }
+
+  /// Média geral (todas as linhas) por instante, a partir de um histórico.
+  Map<String, double> _mediaFromHist(List<dynamic> hist) {
+    final Map<String, List<double>> acc = {};
+    for (final r in hist) {
+      if (r['sensor_type'] != _sensorType) continue;
+      if (!_inRange(r)) continue;
+      final ts = (r['read_time'] ?? r['timestamp'] ?? '').toString();
+      final v = r['value'];
+      final d = v is num ? v.toDouble() : double.tryParse('$v');
+      if (d == null) continue;
+      acc.putIfAbsent(ts, () => []).add(d);
+    }
+    return acc
+        .map((ts, l) => MapEntry(ts, l.reduce((a, b) => a + b) / l.length));
+  }
+
   List<(String, Map<String, double>)> _displaySeries() {
+    // Modo comparação: sobrepõe a média geral de cada dispositivo selecionado.
+    if (_compareIds.isNotEmpty) {
+      final out = <(String, Map<String, double>)>[];
+      final primary = _bucket(_mediaFromHist(_historico));
+      if (primary.isNotEmpty) out.add((_deviceName(_selectedDeviceId), primary));
+      for (final id in _compareIds) {
+        final m = _bucket(_mediaFromHist(_compareHist[id] ?? const []));
+        if (m.isNotEmpty) out.add((_deviceName(id), m));
+      }
+      return out;
+    }
+
     final byLine = _seriesByLine();
     List<(String, Map<String, double>)> raw;
     if (_lineSel == 'media') {
@@ -188,12 +252,45 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
     return [for (final s in raw) (s.$1, _bucket(s.$2))];
   }
 
-  /// Resolve 'auto' para um intervalo concreto conforme o período.
+  /// Instantes brutos (distintos) dos dados no filtro atual — base para
+  /// adaptar as opções à quantidade real de leituras.
+  List<DateTime> _rawTimes() {
+    final set = <String>{};
+    for (final r in _historico) {
+      if (r['sensor_type'] != _sensorType) continue;
+      if (!_inRange(r)) continue;
+      set.add((r['read_time'] ?? r['timestamp'] ?? '').toString());
+    }
+    final list = set
+        .map((t) => DateTime.tryParse(t))
+        .whereType<DateTime>()
+        .toList()
+      ..sort();
+    return list;
+  }
+
+  int _dataSpanHours() {
+    final t = _rawTimes();
+    return t.length >= 2 ? t.last.difference(t.first).inHours : 0;
+  }
+
+  /// Agrupamentos que fazem sentido para o span atual dos dados.
+  List<String> _availableGroups() {
+    final h = _dataSpanHours();
+    final g = ['auto'];
+    if (h >= 2) g.add('hora');
+    if (h >= 48) g.add('dia');
+    if (h >= 24 * 14) g.add('semana');
+    return g;
+  }
+
+  /// Resolve o agrupamento efetivo, travando opções sem sentido para o span.
   String _effectiveGroup() {
-    if (_groupBy != 'auto') return _groupBy;
-    final h = (_start != null && _end != null)
-        ? _end!.difference(_start!).inHours
-        : 24;
+    final h = _dataSpanHours();
+    String g = _groupBy;
+    // se a opção escolhida ficou grande demais para os dados, cai no automático
+    if (!_availableGroups().contains(g)) g = 'auto';
+    if (g != 'auto') return g;
     if (h <= 6) return 'bruto';
     if (h <= 72) return 'hora';
     if (h <= 24 * 45) return 'dia';
@@ -251,8 +348,111 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
           _buildChartCard(),
           const SizedBox(height: 14),
           _buildDownloadButton(),
+          const SizedBox(height: 16),
+          _buildDetailedTable(),
         ],
       ],
+    );
+  }
+
+  // ── Consulta detalhada (tabela recolhível) ──
+  List<dynamic> get _detailedRows {
+    final n = _lineSel.startsWith('L') ? int.tryParse(_lineSel.substring(1)) : null;
+    final rows = _historico.where((r) {
+      if (r['sensor_type'] != _sensorType) return false;
+      if (!_inRange(r)) return false;
+      if (n != null && ((r['line_id'] as num?)?.toInt() ?? -1) != n) return false;
+      return true;
+    }).toList();
+    rows.sort((a, b) => (b['read_time'] ?? b['timestamp'] ?? '')
+        .toString()
+        .compareTo((a['read_time'] ?? a['timestamp'] ?? '').toString()));
+    return rows;
+  }
+
+  String _fmtVal(dynamic v) {
+    if (v == null) return '—';
+    final d = v is num ? v.toDouble() : double.tryParse('$v');
+    return d != null ? d.toStringAsFixed(1) : '$v';
+  }
+
+  String _detailTs(String iso) {
+    try {
+      final d = DateTime.parse(iso).toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(d.day)}/${two(d.month)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
+    } catch (_) {
+      return iso;
+    }
+  }
+
+  Widget _buildDetailedTable() {
+    final rows = _detailedRows;
+    return HoverCard(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          leading: const Icon(Icons.table_chart_outlined,
+              color: AppColors.verdeEscuro),
+          title: const Text('Dados detalhados',
+              style: TextStyle(
+                  fontWeight: FontWeight.w700, color: AppColors.marrom)),
+          subtitle: Text('${rows.length} leituras na seleção',
+              style: const TextStyle(fontSize: 12, color: AppColors.textoFraco)),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          children: [
+            if (rows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Sem dados para esta seleção.',
+                    style: TextStyle(color: AppColors.textoFraco)),
+              )
+            else
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columnSpacing: 26,
+                  headingRowHeight: 38,
+                  dataRowMinHeight: 32,
+                  dataRowMaxHeight: 32,
+                  columns: const [
+                    DataColumn(label: Text('Horário')),
+                    DataColumn(label: Text('Linha')),
+                    DataColumn(label: Text('Sensor')),
+                    DataColumn(label: Text('Valor')),
+                    DataColumn(label: Text('Unid.')),
+                  ],
+                  rows: rows.take(200).map((r) {
+                    return DataRow(cells: [
+                      DataCell(Text(
+                          _detailTs((r['read_time'] ?? r['timestamp'] ?? '')
+                              .toString()),
+                          style: const TextStyle(fontSize: 12))),
+                      DataCell(Text('${r['line_id'] ?? '—'}',
+                          style: const TextStyle(fontSize: 12))),
+                      DataCell(Text(
+                          r['sensor_id'] == null ? 'média' : '${r['sensor_id']}',
+                          style: const TextStyle(fontSize: 12))),
+                      DataCell(Text(_fmtVal(r['value']),
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600))),
+                      DataCell(Text('${r['unit'] ?? '—'}',
+                          style: const TextStyle(fontSize: 12))),
+                    ]);
+                  }).toList(),
+                ),
+              ),
+            if (rows.length > 200)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Mostrando as 200 leituras mais recentes.',
+                    style: TextStyle(fontSize: 11, color: AppColors.textoFraco)),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -325,17 +525,23 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
                 ],
                 (v) => setState(() => _lineSel = v ?? 'media'),
               ),
-              _labeledDropdown<String>(
-                'Agrupar por',
-                _groupBy,
-                const [
-                  DropdownMenuItem(value: 'auto', child: Text('Automático')),
-                  DropdownMenuItem(value: 'hora', child: Text('Por hora')),
-                  DropdownMenuItem(value: 'dia', child: Text('Por dia')),
-                  DropdownMenuItem(value: 'semana', child: Text('Por semana')),
-                ],
-                (v) => setState(() => _groupBy = v ?? 'auto'),
-              ),
+              // "Agrupar por" só aparece com dados suficientes, e só mostra as
+              // opções que fazem sentido para a quantidade/período das leituras.
+              if (_rawTimes().length >= 2 && _availableGroups().length > 1)
+                _labeledDropdown<String>(
+                  'Agrupar por',
+                  _availableGroups().contains(_groupBy) ? _groupBy : 'auto',
+                  [
+                    const DropdownMenuItem(value: 'auto', child: Text('Automático')),
+                    if (_availableGroups().contains('hora'))
+                      const DropdownMenuItem(value: 'hora', child: Text('Por hora')),
+                    if (_availableGroups().contains('dia'))
+                      const DropdownMenuItem(value: 'dia', child: Text('Por dia')),
+                    if (_availableGroups().contains('semana'))
+                      const DropdownMenuItem(value: 'semana', child: Text('Por semana')),
+                  ],
+                  (v) => setState(() => _groupBy = v ?? 'auto'),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -355,6 +561,44 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
               onPressed: _pickCustom,
             ),
           ]),
+          // Comparar com outros dispositivos (#6) — só com 2+ módulos
+          if (_devices.length > 1) ...[
+            const Divider(height: 22),
+            Row(children: const [
+              Icon(Icons.compare_arrows, size: 16, color: AppColors.verdeEscuro),
+              SizedBox(width: 6),
+              Text('Comparar com',
+                  style: TextStyle(fontSize: 12, color: AppColors.textoFraco)),
+            ]),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _devices
+                  .where((d) =>
+                      (d['device_code'] ?? d['id'].toString()) !=
+                      _selectedDeviceId)
+                  .map((d) {
+                final id = (d['device_code'] as String?) ?? d['id'].toString();
+                final sel = _compareIds.contains(id);
+                return FilterChip(
+                  label: Text((d['name'] as String?) ?? id),
+                  selected: sel,
+                  selectedColor: AppColors.verdeAgua.withOpacity(0.3),
+                  checkmarkColor: AppColors.verdeEscuro,
+                  backgroundColor: AppColors.superficie2,
+                  onSelected: (_) => _toggleCompare(id),
+                );
+              }).toList(),
+            ),
+            if (_compareIds.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                    'Comparando a média de cada campo (a seleção de linha é ignorada).',
+                    style: TextStyle(fontSize: 11, color: AppColors.textoFraco)),
+              ),
+          ],
         ],
       ),
     );
@@ -629,6 +873,10 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
                         fontWeight: FontWeight.w700, color: AppColors.marrom)),
               ),
             ]),
+            if (display.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _buildStats(display),
+            ],
             const SizedBox(height: 18),
             chartBody,
             if (!single && display.isNotEmpty) ...[
@@ -642,6 +890,52 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  // ── Estatísticas do período (#2) ──
+  Widget _buildStats(List<(String, Map<String, double>)> display) {
+    final vals = <double>[];
+    String? lastTs;
+    double? lastVal;
+    for (final s in display) {
+      s.$2.forEach((ts, v) {
+        vals.add(v);
+        if (lastTs == null || ts.compareTo(lastTs!) > 0) {
+          lastTs = ts;
+          lastVal = v;
+        }
+      });
+    }
+    if (vals.isEmpty) return const SizedBox.shrink();
+    final media = vals.reduce((a, b) => a + b) / vals.length;
+    final minv = vals.reduce((a, b) => a < b ? a : b);
+    final maxv = vals.reduce((a, b) => a > b ? a : b);
+    return Wrap(spacing: 10, runSpacing: 8, children: [
+      _stat('Última', lastVal, Icons.access_time, AppColors.verdeEscuro),
+      _stat('Média', media, Icons.functions, AppColors.verdeAgua),
+      _stat('Mínima', minv, Icons.south, AppColors.laranja),
+      _stat('Máxima', maxv, Icons.north, AppColors.verdeClaro),
+    ]);
+  }
+
+  Widget _stat(String label, double? v, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: color.withOpacity(0.25)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 6),
+        Text('$label ',
+            style: const TextStyle(fontSize: 12, color: AppColors.textoFraco)),
+        Text('${v?.toStringAsFixed(1) ?? '—'}%',
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.marrom)),
+      ]),
     );
   }
 
@@ -759,17 +1053,48 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
 
   // ── Download ──
   Widget _buildDownloadButton() {
-    return ElevatedButton.icon(
-      onPressed: _downloading ? null : _downloadChart,
-      icon: _downloading
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child:
-                  CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-          : const Icon(Icons.download, size: 18),
-      label: const Text('Baixar gráfico (PNG)'),
-    );
+    return Wrap(spacing: 12, runSpacing: 10, children: [
+      ElevatedButton.icon(
+        onPressed: _downloading ? null : _downloadChart,
+        icon: _downloading
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white))
+            : const Icon(Icons.image_outlined, size: 18),
+        label: const Text('Baixar gráfico (PNG)'),
+      ),
+      OutlinedButton.icon(
+        onPressed: _downloadCsv,
+        icon: const Icon(Icons.table_view, size: 18),
+        label: const Text('Baixar dados (CSV)'),
+      ),
+    ]);
+  }
+
+  Future<void> _downloadCsv() async {
+    final rows = _detailedRows;
+    if (rows.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sem dados para exportar.')));
+      return;
+    }
+    final buf = StringBuffer('timestamp,line_id,sensor_id,sensor_type,value,unit\n');
+    for (final r in rows) {
+      final ts = (r['read_time'] ?? r['timestamp'] ?? '').toString();
+      buf.writeln(
+          '$ts,${r['line_id'] ?? ''},${r['sensor_id'] ?? ''},${r['sensor_type'] ?? ''},${r['value'] ?? ''},${r['unit'] ?? ''}');
+    }
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(RegExp(r'[:.]'), '-')
+        .substring(0, 19);
+    final msg = await saveText(
+        buf.toString(), 'ceres_${_selectedDeviceId ?? 'dados'}_$stamp.csv');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(msg ?? 'Não foi possível exportar nesta plataforma.')));
   }
 
   Future<void> _downloadChart() async {

@@ -2,6 +2,7 @@
 import { ValveConfig } from '../models/ValveConfig.js';
 import { Device } from '../models/Device.js';
 import { getMqttClient } from '../config/mqtt.js';
+import { setCfg } from '../utils/valveCache.js';
 import logger from '../utils/logger.js';
 
 // GET /api/valves/:device_code
@@ -55,6 +56,7 @@ export async function sendValveCommand(req, res) {
     });
     config.valve_state = valve_state;
     await config.save();
+    setCfg(device_code, line_id, { valve_state });
 
     // Publica MQTT para o device físico
     const client = getMqttClient();
@@ -93,6 +95,10 @@ export async function setAutomation(req, res) {
     if (automation_enabled !== undefined) config.automation_enabled = automation_enabled;
     if (humidity_limit !== undefined) config.humidity_limit = humidity_limit;
     await config.save();
+    setCfg(device_code, line_id, {
+      automation_enabled: config.automation_enabled,
+      humidity_limit: config.humidity_limit,
+    });
 
     // Publica config de automação para o device
     const client = getMqttClient();

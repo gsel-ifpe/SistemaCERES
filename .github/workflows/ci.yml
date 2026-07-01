@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend — testes de integração
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Gerar .env (modo local para CI)
+        working-directory: CERES_BACKEND
+        run: |
+          cat > .env <<'EOF'
+          NODE_ENV=production
+          PORT=8080
+          JWT_SECRET=ci-secret
+          PG_USER=admin
+          PG_PASSWORD=admin
+          PG_DATABASE=smart_irrigation
+          PG_HOST=postgres
+          PG_PORT=5432
+          MQTT_URL=mqtt://mosquitto:1883
+          ADMIN_EMAIL=admin@admin.com
+          ADMIN_PASSWORD=admin123
+          ALLOWED_ORIGIN=http://localhost:8080
+          DYNAMO_TABLE=sensor_data
+          AWS_REGION=us-east-1
+          DYNAMO_ENDPOINT=http://dynamodb-local:8000
+          EOF
+
+      - name: Subir a stack
+        working-directory: CERES_BACKEND
+        run: docker compose up -d --build
+
+      - name: Aguardar a API
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/api/health >/dev/null; then
+              echo "API no ar"; exit 0
+            fi
+            sleep 3
+          done
+          echo "API não subiu"; exit 1
+
+      - name: Rodar testes
+        working-directory: CERES_BACKEND
+        run: npm test
+
+      - name: Logs do servidor (se falhar)
+        if: failure()
+        working-directory: CERES_BACKEND
+        run: docker compose logs server | tail -80
+
+  frontend:
+    name: Frontend — analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Instalar dependências
+        working-directory: CERES_FRONTEND
+        run: flutter pub get
+      - name: Analisar
+        working-directory: CERES_FRONTEND
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings

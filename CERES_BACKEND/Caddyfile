@@ -1,0 +1,6 @@
+# Proxy reverso do CERES com HTTPS automático (Let's Encrypt).
+# O domínio vem da variável DOMAIN (docker-compose). Ex.: api.seudominio.com
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy server:8080
+}

@@ -17,6 +17,12 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   String _tema = 'Claro';
 
   @override
+  void initState() {
+    super.initState();
+    NotificationPrefs.instance.load();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final prefs = NotificationPrefs.instance;
 

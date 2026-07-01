@@ -81,6 +81,28 @@ componentes animados e gráficos fl_chart aprimorados.
 | Device **sai** da lista de detectados após cadastro | ✅ |
 | Técnico **bloqueado** de desvincular device (403, só admin) | ✅ |
 
+### Rodada 5 — Integração AWS real (IoT Core + DynamoDB) ✅
+
+Arquitetura validada com o **dispositivo físico `Ceres_Atlas`**:
+`ESP32 → AWS IoT Core (broker) → Backend (assina via MQTT/TLS) → DynamoDB (AWS) → App`.
+
+| Verificação | Resultado |
+|---|---|
+| Tabela `sensor_data` criada na AWS (`create-table.mjs`) | ✅ |
+| Backend conecta no IoT Core via certificado (mTLS) | ✅ (estável, sem loop) |
+| Backend grava telemetria real no DynamoDB da AWS | ✅ (256 itens / 32 msgs) |
+| `Ceres_Atlas` aparece em `/devices/discovered` e é cadastrado | ✅ |
+| Leituras reais retornam pela API | ✅ |
+
+**Bug de integração corrigido:** loop de reconexão no IoT Core — causado por
+**clientId fixo** (a AWS derruba id repetido) e por **política sem `iot:Subscribe`**.
+Correção: clientId único por conexão + política com Subscribe/Receive.
+
+**Limpeza de dados:** linhas **sem sensor** (`sensors: []`) não geram mais leitura
+(evitava 192 itens `umidade_media: 0` inúteis no Atlas); valores exibidos
+arredondados a 1 casa; opções de agrupamento do Histórico adaptam-se à
+quantidade de dados.
+
 ---
 
 ## 3. Bugs encontrados e corrigidos (consolidado)
@@ -100,15 +122,16 @@ componentes animados e gráficos fl_chart aprimorados.
 
 ## 4. Itens não cobertos / pendências
 
-- **Conexão real com a AWS (DynamoDB de produção):** parada aguardando a chave
-  IAM programática (o login do console não serve para o SDK). Quando chegar:
-  rodar `scripts/check-dynamo.mjs`, alinhar o formato do item lido, derivar
-  "online" pela última leitura e enviar comandos via IoT Core.
+- **AWS conectada e validada** ✅ (Rodada 5). Falta apenas **endurecer para
+  produção**: restringir a política do IoT (hoje `*`) ao tópico real, rotacionar
+  a access key usada no teste, e enviar **comandos de válvula via IoT Core** (o
+  device precisa assinar `devices/<id>/command`).
 - **Validação visual clique-a-clique do app** não automatizada (as telas
   dependem de endpoints já validados pela API).
-- **Preferências de notificação** ficam em memória na sessão (persistência em
-  backend/local pendente).
-- **Upload de foto de perfil** e **exportar CSV** seguem como placeholders.
+- **Preferências de notificação** ficam em memória na sessão (persistência
+  pendente); **push real (FCM)** depende de projeto Firebase.
+- **Upload de foto de perfil** segue como placeholder. (Exportar CSV do Histórico
+  já implementado.)
 
 ---
 

@@ -1,6 +1,31 @@
 // src/controllers/user.controller.js
 import { User } from '../models/User.js';
+import { UserSettings } from '../models/UserSettings.js';
 import bcrypt from 'bcrypt';
+
+export async function getMySettings(req, res) {
+  try {
+    const [s] = await UserSettings.findOrCreate({ where: { user_id: req.user.id } });
+    res.json(s);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao buscar preferências.' });
+  }
+}
+
+export async function updateMySettings(req, res) {
+  try {
+    const [s] = await UserSettings.findOrCreate({ where: { user_id: req.user.id } });
+    const { notifications_enabled, device_offline, valve_open } = req.body;
+    if (notifications_enabled !== undefined) s.notifications_enabled = notifications_enabled;
+    if (device_offline !== undefined) s.device_offline = device_offline;
+    if (valve_open !== undefined) s.valve_open = valve_open;
+    s.configured = true;
+    await s.save();
+    res.json(s);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao salvar preferências.' });
+  }
+}
 
 export async function listUsers(req, res) {
   try {
