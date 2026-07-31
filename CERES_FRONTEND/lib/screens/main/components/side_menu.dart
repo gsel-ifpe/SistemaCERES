@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
 import 'package:provider/provider.dart';
-import 'package:teagfafdf/responsive.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
+import 'package:ceres/responsive.dart';
+import 'package:ceres/theme/app_theme.dart';
 
 class SideMenu extends StatelessWidget {
   const SideMenu({Key? key}) : super(key: key);

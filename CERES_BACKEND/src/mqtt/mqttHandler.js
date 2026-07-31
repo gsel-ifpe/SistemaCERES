@@ -39,6 +39,10 @@ function uniqueSortKey(iso) {
   return `${iso}#${String(_seq).padStart(6, '0')}`;
 }
 
+// Retenção das leituras: o DynamoDB remove sozinho os itens após esse prazo
+// (requer TTL habilitado — ver scripts/enable-ttl.mjs).
+const TTL_DAYS = Number(process.env.SENSOR_TTL_DAYS) || 90;
+
 function makeItem({ device_id, line_id, sensor_id, sensor_type, value, unit, readTime }) {
   return {
     device_id,
@@ -50,6 +54,8 @@ function makeItem({ device_id, line_id, sensor_id, sensor_type, value, unit, rea
     sensor_type,
     value,
     unit,
+    // TTL em segundos desde a época (formato exigido pelo DynamoDB)
+    expires_at: Math.floor(Date.now() / 1000) + TTL_DAYS * 86400,
   };
 }
 

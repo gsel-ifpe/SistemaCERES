@@ -1,12 +1,12 @@
 // lib/screens/dashboard/dashboard_screen.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:teagfafdf/services/api_service.dart';
-import 'package:teagfafdf/services/notification_prefs.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/app_page.dart';
-import 'package:teagfafdf/widgets/ui.dart';
-import 'package:teagfafdf/models/my_files.dart';
+import 'package:ceres/services/api_service.dart';
+import 'package:ceres/services/notification_prefs.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/app_page.dart';
+import 'package:ceres/widgets/ui.dart';
+import 'package:ceres/models/my_files.dart';
 import 'components/file_info_card.dart';
 import 'components/dashboard_alerts.dart';
 

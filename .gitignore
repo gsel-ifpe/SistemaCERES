@@ -23,6 +23,14 @@ CERES_BACKEND/certs/*
 *.pem.crt
 *.pem.key
 *.key
+
+# =============================================================================
+# Backups do banco e chaves de assinatura do app — NUNCA versionar
+# =============================================================================
+CERES_BACKEND/backups/
+CERES_FRONTEND/android/key.properties
+*.jks
+*.keystore
 .env.production
 # .env.example é mantido intencionalmente (template sem segredos)
 

@@ -1,10 +1,10 @@
 // lib/screens/admin/AdminDashboardScreen.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:teagfafdf/services/api_service.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/app_page.dart';
-import 'package:teagfafdf/widgets/ui.dart';
+import 'package:ceres/services/api_service.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/app_page.dart';
+import 'package:ceres/widgets/ui.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});

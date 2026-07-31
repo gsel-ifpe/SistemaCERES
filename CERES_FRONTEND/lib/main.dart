@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
-import 'package:teagfafdf/screens/main/main_screen.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
+import 'package:ceres/screens/main/main_screen.dart';
 import 'package:provider/provider.dart';
-import 'package:teagfafdf/views/login_view.dart';
-import 'package:teagfafdf/controllers/simple_ui_controller.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
+import 'package:ceres/views/login_view.dart';
+import 'package:ceres/controllers/simple_ui_controller.dart';
+import 'package:ceres/theme/app_theme.dart';
 import 'package:get/get.dart';
 
 void main() {

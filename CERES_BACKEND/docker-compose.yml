@@ -71,6 +71,30 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # Backup diário do Postgres. Só sobe com o profile "backup":
+  #   docker compose --profile backup up -d
+  # Os dumps ficam em ./backups (retenção padrão: 14 dias).
+  backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    env_file: .env
+    environment:
+      - BACKUP_DIR=/backups
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup-postgres.sh:/usr/local/bin/backup.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "while true; do
+         sh /usr/local/bin/backup.sh || echo 'backup falhou';
+         sleep 86400;
+       done"
+    restart: unless-stopped
+
   # Proxy reverso com HTTPS automático (Let's Encrypt). Só sobe com o profile
   # "proxy": defina DOMAIN e rode `docker compose --profile proxy up -d`.
   # Requer DNS do DOMAIN apontando para o host e portas 80/443 abertas.

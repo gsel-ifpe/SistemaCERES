@@ -1,9 +1,9 @@
 // lib/screens/perfil/PerfilScreen.dart
 import 'package:flutter/material.dart';
-import 'package:teagfafdf/responsive.dart';
-import 'package:teagfafdf/services/api_service.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/app_page.dart';
+import 'package:ceres/responsive.dart';
+import 'package:ceres/services/api_service.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/app_page.dart';
 
 class PerfilScreen extends StatefulWidget {
   const PerfilScreen({super.key});

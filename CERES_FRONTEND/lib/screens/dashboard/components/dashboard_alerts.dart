@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
-import 'package:teagfafdf/services/notification_prefs.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/ui.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
+import 'package:ceres/services/notification_prefs.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/ui.dart';
 
 class DashboardAlerts extends StatelessWidget {
   const DashboardAlerts({super.key, required this.devices});

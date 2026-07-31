@@ -1,20 +1,20 @@
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
-import 'package:teagfafdf/responsive.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
+import 'package:ceres/responsive.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 // 🔹 Telas do usuário comum
-import 'package:teagfafdf/screens/dashboard/dashboard_screen.dart';
-import 'package:teagfafdf/screens/monitoramento/MonitoramentoScreen.dart';
-import 'package:teagfafdf/screens/historico/HistoricoScreen.dart';
-import 'package:teagfafdf/screens/controle/ControleScreen.dart';
-import 'package:teagfafdf/screens/perfil/PerfilScreen.dart';
-import 'package:teagfafdf/screens/configurações/ConfiguracoesScreen.dart';
+import 'package:ceres/screens/dashboard/dashboard_screen.dart';
+import 'package:ceres/screens/monitoramento/MonitoramentoScreen.dart';
+import 'package:ceres/screens/historico/HistoricoScreen.dart';
+import 'package:ceres/screens/controle/ControleScreen.dart';
+import 'package:ceres/screens/perfil/PerfilScreen.dart';
+import 'package:ceres/screens/configurações/ConfiguracoesScreen.dart';
 
 // 🔹 Telas do admin
-import 'package:teagfafdf/screens/admin/AdminDashboardScreen.dart';
-import 'package:teagfafdf/screens/admin/DispositivosScreen.dart';
-import 'package:teagfafdf/screens/admin/UsuariosScreen.dart';
+import 'package:ceres/screens/admin/AdminDashboardScreen.dart';
+import 'package:ceres/screens/admin/DispositivosScreen.dart';
+import 'package:ceres/screens/admin/UsuariosScreen.dart';
 
 import 'components/side_menu.dart';
 

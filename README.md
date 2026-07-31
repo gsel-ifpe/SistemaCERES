@@ -1,9 +1,58 @@
-# CERES — Sistema de Irrigação Inteligente
+<h1 align="center">🌱 CERES — Sistema de Irrigação Inteligente</h1>
 
-Plataforma IoT de monitoramento e controle de irrigação por linhas, com módulos
-ESP32 em campo/estufa, backend Node.js e aplicativo Flutter (mobile + web).
+<p align="center">
+  <b>Plataforma IoT completa para monitorar e controlar irrigação por linhas em campo e estufa</b><br>
+  Módulos <b>ESP32</b> leem a umidade do solo e acionam válvulas; a telemetria sobe por
+  <b>MQTT → AWS IoT Core → DynamoDB</b>; um <b>backend Node.js</b> processa os dados e um
+  <b>app Flutter</b> (mobile · web · desktop) exibe tudo em tempo real e permite abrir/fechar
+  válvulas remotamente — manual ou por automação.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-Express_5-339933?logo=nodedotjs&logoColor=white">
+  <img src="https://img.shields.io/badge/Flutter-mobile·web·desktop-02569B?logo=flutter&logoColor=white">
+  <img src="https://img.shields.io/badge/AWS-IoT_Core_+_DynamoDB-FF9900?logo=amazonaws&logoColor=white">
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white">
+  <img src="https://img.shields.io/badge/MQTT-Mosquitto-660066?logo=mqtt&logoColor=white">
+  <img src="https://img.shields.io/badge/Realtime-Socket.IO-010101?logo=socketdotio&logoColor=white">
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white">
+  <img src="https://img.shields.io/badge/Auth-JWT_+_bcrypt-000000?logo=jsonwebtokens&logoColor=white">
+  <img src="https://img.shields.io/badge/license-MIT-green">
+</p>
 
 > Projeto **DPESQ · GSEL · IFPE Garanhuns**
+
+---
+
+## 📸 Demonstração
+
+> _Substitua os placeholders abaixo por capturas reais do app (arraste as imagens
+> para `docs/screenshots/` e ajuste os caminhos). Um GIF do painel em tempo real e do
+> controle de válvula tem muito mais impacto que texto._
+
+|            Painel / Dashboard            |             Monitoramento em tempo real             |
+| :--------------------------------------: | :-------------------------------------------------: |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Monitoramento](docs/screenshots/monitoramento.png) |
+|          **Controle de válvulas**        |                **Onboarding de módulo**              |
+| ![Controle](docs/screenshots/controle.png) |   ![Onboarding](docs/screenshots/onboarding.png)    |
+
+---
+
+## ✨ Destaques técnicos
+
+- **IoT ponta a ponta** — do firmware ESP32 (sensores + válvulas) até o app, passando por
+  MQTT, AWS IoT Core, DynamoDB e uma API REST.
+- **Persistência poliglota com propósito** — **PostgreSQL** para dados relacionais (usuários,
+  dispositivos, configuração de válvulas) e **DynamoDB** para a série temporal de leituras.
+- **Tempo real** — telemetria e estado das válvulas propagados ao app via **Socket.IO**.
+- **Controle de acesso por papéis (RBAC)** — Administrador, Técnico de campo e Agricultor,
+  cada um com permissões distintas.
+- **Onboarding plug-and-play** — um módulo recém-ligado é **detectado automaticamente** pelo
+  `device_id` que publica; o técnico o cadastra em um clique, sem digitar código.
+- **Status "online" derivado do `last_seen`** — nunca fica preso após um restart do servidor.
+- **Infra reproduzível** — `docker compose up` sobe API + PostgreSQL + DynamoDB Local +
+  Mosquitto; segurança com Helmet, CORS, JWT e bcrypt; CI no GitHub Actions.
+- **Um código, várias plataformas** — o mesmo app Flutter roda em Android, Web e Windows.
 
 ---
 
@@ -257,27 +306,31 @@ Cada **ESP32** é, ao mesmo tempo, o **módulo controlador** (lê sensores de
 umidade e aciona válvulas por linha) e publica a telemetria. Os dados vão para o
 **DynamoDB** na AWS; o **backend** lê esses dados e o **app** os exibe.
 
-```
-                         ┌──────────────────────────────┐
-   Campo / Estufa        │            AWS               │
- ┌───────────────┐  MQTT │  ┌──────────┐    ┌─────────┐ │
- │  ESP32        │──────►│  │ IoT Core │──► │ DynamoDB│ │   (telemetria)
- │  (controlador │       │  │ (broker) │    │sensor_  │ │
- │   + sensores  │◄──────│  └──────────┘    │  data   │ │   (comandos de válvula)
- │   + válvulas) │ cmd   │                  └────┬────┘ │
- └───────────────┘       └───────────────────────┼──────┘
-                                                  │ lê
-                              ┌───────────────────▼─────────────────┐
-                              │  Backend Node.js (Express)          │
-                              │  • Postgres: usuários, dispositivos, │
-                              │    config de válvulas                │
-                              │  • DynamoDB: leituras de sensores    │
-                              │  • REST + JWT                        │
-                              └───────────────────┬─────────────────┘
-                                                  │ HTTPS/JSON
-                              ┌───────────────────▼─────────────────┐
-                              │  App Flutter (mobile + web)         │
-                              └─────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph campo["🌾 Campo / Estufa"]
+        esp["ESP32<br/>controlador + sensores de umidade + válvulas"]
+    end
+
+    subgraph aws["☁️ AWS"]
+        iot["IoT Core<br/>(broker MQTT)"]
+        dynamo[("DynamoDB<br/>sensor_data<br/>série temporal")]
+    end
+
+    subgraph backend["🖥️ Backend Node.js (Express)"]
+        api["API REST + JWT<br/>Socket.IO (tempo real)"]
+        pg[("PostgreSQL<br/>usuários · dispositivos · válvulas")]
+    end
+
+    app["📱 App Flutter<br/>mobile · web · desktop"]
+
+    esp -- "telemetria (MQTT)" --> iot
+    iot --> dynamo
+    iot -- "comandos de válvula" --> esp
+    dynamo -- "leituras" --> api
+    api <--> pg
+    api <-- "HTTPS / JSON · WebSocket" --> app
+    app -- "abrir/fechar válvula" --> api
 ```
 
 **Bancos:**

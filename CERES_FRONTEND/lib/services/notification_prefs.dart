@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:teagfafdf/services/api_service.dart';
+import 'package:ceres/services/api_service.dart';
 
 /// Preferências de notificação, **persistidas no backend** (sobrevivem a
 /// logout/troca de dispositivo). Compartilhadas entre Configurações e Dashboard.

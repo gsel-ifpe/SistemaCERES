@@ -1,0 +1,36 @@
+# Sobreposição para PRODUÇÃO (EC2/VPS com AWS IoT Core + DynamoDB na nuvem).
+#
+# Uso:
+#   DOMAIN=api.seudominio.com \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     --profile proxy --profile backup up -d
+#
+# Diferenças em relação ao desenvolvimento:
+#   • Não sobe Mosquitto nem DynamoDB Local (o broker é o AWS IoT Core e o
+#     banco de séries é o DynamoDB da AWS).
+#   • Postgres e API não ficam expostos na internet — só o Caddy (80/443).
+#   • NODE_ENV=production ativa CORS restrito e desliga o log verboso.
+services:
+  server:
+    environment:
+      - NODE_ENV=production
+    # Escuta apenas no loopback; quem publica na internet é o Caddy.
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    # Em produção o servidor não depende de mosquitto/dynamodb-local.
+    # (!override substitui a lista do arquivo base em vez de mesclar)
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # Não expõe o banco na internet.
+    ports: !reset []
+
+  # Serviços de desenvolvimento desativados em produção.
+  mosquitto:
+    profiles: ["dev-only"]
+  dynamodb-local:
+    profiles: ["dev-only"]
+  dynamo-init:
+    profiles: ["dev-only"]

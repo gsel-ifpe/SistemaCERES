@@ -74,3 +74,7 @@ jobs:
       - name: Analisar
         working-directory: CERES_FRONTEND
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Testes
+        working-directory: CERES_FRONTEND
+        run: flutter test

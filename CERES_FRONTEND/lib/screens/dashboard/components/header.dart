@@ -1,9 +1,9 @@
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
-import 'package:teagfafdf/responsive.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
+import 'package:ceres/responsive.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:teagfafdf/services/api_service.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
+import 'package:ceres/services/api_service.dart';
+import 'package:ceres/theme/app_theme.dart';
 
 class Header extends StatelessWidget {
   const Header({Key? key, this.title}) : super(key: key);

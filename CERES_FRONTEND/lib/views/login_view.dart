@@ -2,10 +2,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../controllers/simple_ui_controller.dart';
-import 'package:teagfafdf/controllers/menu_app_controller.dart';
-import 'package:teagfafdf/services/api_service.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/ui.dart';
+import 'package:ceres/controllers/menu_app_controller.dart';
+import 'package:ceres/services/api_service.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/ui.dart';
 
 class LoginView extends StatefulWidget {
   const LoginView({Key? key}) : super(key: key);

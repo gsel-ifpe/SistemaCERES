@@ -1,7 +1,7 @@
-import 'package:teagfafdf/models/my_files.dart';
+import 'package:ceres/models/my_files.dart';
 import 'package:flutter/material.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/widgets/ui.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/widgets/ui.dart';
 
 class FileInfoCard extends StatelessWidget {
   const FileInfoCard({Key? key, required this.info}) : super(key: key);

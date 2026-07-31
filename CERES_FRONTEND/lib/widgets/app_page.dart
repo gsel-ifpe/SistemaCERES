@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:teagfafdf/responsive.dart';
-import 'package:teagfafdf/theme/app_theme.dart';
-import 'package:teagfafdf/screens/dashboard/components/header.dart';
+import 'package:ceres/responsive.dart';
+import 'package:ceres/theme/app_theme.dart';
+import 'package:ceres/screens/dashboard/components/header.dart';
 
 /// Casca padrão das telas do CERES 2.0.
 ///

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as io;
-import 'package:teagfafdf/services/api_service.dart';
+import 'package:ceres/services/api_service.dart';
 
 /// Recebe telemetria em tempo real do backend via Socket.IO.
 /// Os componentes assinam [stream] e se inscrevem num device com [subscribe].
