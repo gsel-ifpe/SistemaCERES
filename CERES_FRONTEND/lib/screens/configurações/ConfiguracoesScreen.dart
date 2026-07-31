@@ -13,9 +13,6 @@ class ConfiguracoesScreen extends StatefulWidget {
 }
 
 class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
-  String _idioma = 'Português (BR)';
-  String _tema = 'Claro';
-
   @override
   void initState() {
     super.initState();
@@ -59,33 +56,6 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        _section('Aparência', Icons.palette_outlined, [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Tema'),
-            trailing: DropdownButton<String>(
-              value: _tema,
-              underline: const SizedBox(),
-              items: ['Claro', 'Escuro', 'Sistema']
-                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                  .toList(),
-              onChanged: (v) => setState(() => _tema = v!),
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Idioma'),
-            trailing: DropdownButton<String>(
-              value: _idioma,
-              underline: const SizedBox(),
-              items: ['Português (BR)', 'English']
-                  .map((i) => DropdownMenuItem(value: i, child: Text(i)))
-                  .toList(),
-              onChanged: (v) => setState(() => _idioma = v!),
-            ),
-          ),
-        ]),
         const SizedBox(height: 16),
         _section('Conta', Icons.lock_outline, [
           ListTile(
