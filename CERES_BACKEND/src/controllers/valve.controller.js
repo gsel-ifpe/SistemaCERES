@@ -1,7 +1,7 @@
 // src/controllers/valve.controller.js
 import { ValveConfig } from '../models/ValveConfig.js';
 import { Device } from '../models/Device.js';
-import { getMqttClient } from '../config/mqtt.js';
+import { getMqttClient, publishCommand, commandTopic } from '../config/mqtt.js';
 import { setCfg } from '../utils/valveCache.js';
 import logger from '../utils/logger.js';
 
@@ -59,16 +59,16 @@ export async function sendValveCommand(req, res) {
     setCfg(device_code, line_id, { valve_state });
 
     // Publica MQTT para o device físico
-    const client = getMqttClient();
-    if (client && client.connected) {
-      const payload = JSON.stringify({
-        command: 'valve',
-        line_id,
-        state: valve_state ? 'open' : 'closed',
-        timestamp: new Date().toISOString(),
-      });
-      client.publish(`devices/${device_code}/command`, payload, { qos: 1 });
-      logger.info(`Comando válvula enviado: ${device_code} linha ${line_id} → ${valve_state}`);
+    const enviado = publishCommand(device_code, {
+      command: 'valve',
+      line_id,
+      state: valve_state ? 'open' : 'closed',
+      timestamp: new Date().toISOString(),
+    });
+    if (enviado) {
+      logger.info(`Comando válvula enviado em ${commandTopic(device_code)}: linha ${line_id} → ${valve_state}`);
+    } else {
+      logger.warn(`Broker indisponível: comando de válvula não enviado (${device_code} linha ${line_id})`);
     }
 
     res.json({ ok: true, line_id, valve_state });
@@ -100,20 +100,14 @@ export async function setAutomation(req, res) {
       humidity_limit: config.humidity_limit,
     });
 
-    // Publica config de automação para o device
-    const client = getMqttClient();
-    if (client && client.connected) {
-      client.publish(
-        `devices/${device_code}/command`,
-        JSON.stringify({
-          command: 'automation',
-          line_id,
-          enabled: config.automation_enabled,
-          humidity_limit: config.humidity_limit,
-        }),
-        { qos: 1 }
-      );
-    }
+    // Publica config de automação para o device (informativo: a decisão de
+    // abrir/fechar é tomada no servidor e enviada como comando 'valve').
+    publishCommand(device_code, {
+      command: 'automation',
+      line_id,
+      enabled: config.automation_enabled,
+      humidity_limit: config.humidity_limit,
+    });
 
     res.json({ ok: true, line_id, automation_enabled: config.automation_enabled, humidity_limit: config.humidity_limit });
   } catch (err) {

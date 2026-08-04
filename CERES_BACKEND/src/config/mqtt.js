@@ -85,4 +85,23 @@ export function getMqttClient() {
   return client;
 }
 
-export default { initMQTT, getMqttClient };
+// Tópico onde o backend publica comandos para o dispositivo.
+// Configurável para acompanhar o tópico que o firmware já assina:
+//   MQTT_COMMAND_TOPIC=devices/{device}/command   (padrão)
+//   MQTT_COMMAND_TOPIC=ceres/{device}/cmd         (exemplo alternativo)
+// O marcador {device} é substituído pelo device_code.
+const COMMAND_TOPIC = process.env.MQTT_COMMAND_TOPIC || 'devices/{device}/command';
+
+export function commandTopic(device_code) {
+  return COMMAND_TOPIC.replace('{device}', device_code);
+}
+
+/// Publica um comando para o dispositivo. Retorna false se o broker estiver
+/// indisponível (o chamador decide como reportar).
+export function publishCommand(device_code, payload) {
+  if (!client || !client.connected) return false;
+  client.publish(commandTopic(device_code), JSON.stringify(payload), { qos: 1 });
+  return true;
+}
+
+export default { initMQTT, getMqttClient, commandTopic, publishCommand };

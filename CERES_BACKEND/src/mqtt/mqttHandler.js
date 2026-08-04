@@ -1,5 +1,5 @@
 // src/mqtt/mqttHandler.js
-import { getMqttClient } from '../config/mqtt.js';
+import { getMqttClient, publishCommand } from '../config/mqtt.js';
 import { Device } from '../models/Device.js';
 import { ValveConfig } from '../models/ValveConfig.js';
 import { dynamo } from '../config/db.js';
@@ -132,16 +132,12 @@ async function processLines(device_code, lines) {
       if (h < limit) desired = true; // seco → abre
       else if (h > limit + AUTO_HYSTERESIS) desired = false; // úmido o bastante → fecha
       if (desired !== line.valve_state) {
-        client.publish(
-          `devices/${device_code}/command`,
-          JSON.stringify({
-            command: 'valve',
-            line_id: line.line_id,
-            state: desired ? 'open' : 'closed',
-            timestamp: new Date().toISOString(),
-          }),
-          { qos: 1 }
-        );
+        publishCommand(device_code, {
+          command: 'valve',
+          line_id: line.line_id,
+          state: desired ? 'open' : 'closed',
+          timestamp: new Date().toISOString(),
+        });
         logger.info(
           `Automação ${device_code} L${line.line_id}: umidade ${h}% / limite ${limit}% → ${desired ? 'ABRIR' : 'FECHAR'}`
         );
