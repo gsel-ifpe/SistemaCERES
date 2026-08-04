@@ -1,0 +1,76 @@
+# Integração do firmware ESP32 — comandos de válvula
+
+Referência para a equipe de hardware fechar o ciclo de controle do CERES.
+A telemetria já funciona; falta o ESP32 **receber e executar** os comandos.
+
+📄 Código comentado: [`ceres_esp32_comandos.ino`](ceres_esp32_comandos.ino)
+
+---
+
+## Contrato de comunicação
+
+| | Tópico | Quem publica | Quem assina |
+|---|---|---|---|
+| **Telemetria** | `sensors/<device_id>/telemetry` | ESP32 | backend ✅ |
+| **Comandos** | `devices/<device_id>/command` | backend ✅ | **ESP32 ← falta** |
+
+Broker: **AWS IoT Core** — `a2n2vfvla07u63-ats.iot.us-east-1.amazonaws.com:8883`
+(MQTT sobre TLS com certificado). QoS **1** nos dois sentidos.
+
+### Comando enviado pelo servidor
+```json
+{ "command": "valve", "line_id": 1, "state": "open", "timestamp": "2026-08-04T23:40:29Z" }
+```
+- `line_id` — número da linha de irrigação (começa em 1)
+- `state` — `"open"` (abrir) ou `"closed"` (fechar)
+
+Também pode chegar `"command": "automation"` — **pode ignorar**. É apenas
+informativo: a comparação umidade × limite é feita no servidor, que envia o
+comando `valve` já resolvido.
+
+### Confirmação de execução
+O firmware deve refletir o novo estado no campo `valve_state` da linha na
+**próxima telemetria**. É assim que o aplicativo confirma que o comando foi
+executado — não existe outro canal de confirmação obrigatório.
+
+---
+
+## Checklist de integração
+
+- [ ] `client.setCallback(...)` registrado
+- [ ] `client.subscribe("devices/<device_id>/command", 1)` **após cada conexão**
+- [ ] `client.setBufferSize(2048)` — o padrão (256 B) descarta a telemetria
+- [ ] `client.loop()` chamado com frequência no `loop()`
+- [ ] Relés inicializados **fechados** no `setup()`
+- [ ] `valve_state` da telemetria alimentado pelo estado real das válvulas
+- [ ] Política do certificado no IoT Core com `iot:Subscribe` **e** `iot:Receive`
+
+---
+
+## Erros comuns
+
+| Sintoma | Causa provável |
+|---|---|
+| Conecta e cai em poucos segundos | Política sem `iot:Subscribe`/`iot:Receive`, ou `clientId` repetido (a AWS derruba o cliente duplicado) |
+| `client.connect()` retorna `rc=-2` | Certificado/chave/CA incorretos ou não ativados no IoT Core |
+| Mensagem chega truncada ou não chega | Buffer padrão do PubSubClient (256 B) — usar `setBufferSize(2048)` |
+| Comando não é processado | Falta `client.loop()` no laço principal, ou `delay()` longo bloqueando |
+| App não reflete a abertura | `valve_state` da telemetria não está usando o estado real do relé |
+
+---
+
+## Teste rápido (sem acionar relé)
+
+1. Implemente apenas o `subscribe` + `Serial.println` no callback.
+2. No aplicativo, abra a válvula da Linha 1.
+3. Esperado no monitor serial:
+   ```
+   [MQTT] mensagem em devices/Ceres_Atlas/command (78 bytes)
+   [CMD] Linha 1 -> ABERTA (GPIO 13)
+   ```
+
+Funcionou? Então é só ligar o `digitalWrite` no relé correspondente.
+
+> **Tópico diferente?** Se o firmware já assina outro tópico, não precisa mudar
+> o código: o servidor tem a variável `MQTT_COMMAND_TOPIC` e passa a publicar
+> no tópico informado. Basta avisar qual é.
