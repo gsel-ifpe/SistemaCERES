@@ -135,3 +135,7 @@ CERES_FRONTEND/assets/logo/Símbolo-Ceres-1.json
 .history
 .buildlog/
 migrate_working_dir/
+
+# Site compilado enviado ao servidor (gerado por flutter build web)
+CERES_BACKEND/web/*
+!CERES_BACKEND/web/.gitkeep

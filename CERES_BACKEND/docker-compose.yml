@@ -108,6 +108,8 @@ services:
       - DOMAIN=${DOMAIN:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Site (Flutter Web): envie o conteúdo de build/web para ./web
+      - ./web:/srv/ceres-web:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

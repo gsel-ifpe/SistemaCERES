@@ -1,6 +1,27 @@
 # Proxy reverso do CERES com HTTPS automático (Let's Encrypt).
-# O domínio vem da variável DOMAIN (docker-compose). Ex.: api.seudominio.com
+# O domínio vem da variável DOMAIN (docker-compose). Ex.: ceres-ifpe.duckdns.org
+#
+# Site e API compartilham o mesmo domínio (mesma origem = sem CORS):
+#   https://SEU_DOMINIO/          → site (Flutter Web, pasta ./web)
+#   https://SEU_DOMINIO/api/...   → API (container server)
+#   https://SEU_DOMINIO/socket.io → tempo real (WebSocket)
 {$DOMAIN} {
 	encode gzip
-	reverse_proxy server:8080
+
+	# API REST
+	handle /api/* {
+		reverse_proxy server:8080
+	}
+
+	# Socket.IO (telemetria em tempo real) — o Caddy trata o upgrade WebSocket
+	handle /socket.io/* {
+		reverse_proxy server:8080
+	}
+
+	# Site: qualquer outra rota cai no app Flutter (SPA).
+	handle {
+		root * /srv/ceres-web
+		try_files {path} /index.html
+		file_server
+	}
 }
