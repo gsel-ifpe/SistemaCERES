@@ -11,8 +11,13 @@ A telemetria já funciona; falta o ESP32 **receber e executar** os comandos.
 
 | | Tópico | Quem publica | Quem assina |
 |---|---|---|---|
-| **Telemetria** | `sensors/<device_id>/telemetry` | ESP32 | backend ✅ |
-| **Comandos** | `devices/<device_id>/command` | backend ✅ | **ESP32 ← falta** |
+| **Telemetria** | `ceres/irrigacao/dados` | ESP32 | backend ✅ |
+| **Comandos** | `ceres/irrigacao/comandos` | backend ✅ | **ESP32 ← falta** |
+
+> ⚠️ Estes são os únicos tópicos autorizados pela **policy do certificado** do
+> device no IoT Core. Não use `sensors/.../telemetry` nem `devices/.../command`
+> — esse padrão não está liberado e a AWS vai recusar a conexão (rc=-2 ou
+> desconexão logo após o subscribe).
 
 Broker: **AWS IoT Core** — `a2n2vfvla07u63-ats.iot.us-east-1.amazonaws.com:8883`
 (MQTT sobre TLS com certificado). QoS **1** nos dois sentidos.
@@ -38,7 +43,7 @@ executado — não existe outro canal de confirmação obrigatório.
 ## Checklist de integração
 
 - [ ] `client.setCallback(...)` registrado
-- [ ] `client.subscribe("devices/<device_id>/command", 1)` **após cada conexão**
+- [ ] `client.subscribe("ceres/irrigacao/comandos", 1)` **após cada conexão**
 - [ ] `client.setBufferSize(2048)` — o padrão (256 B) descarta a telemetria
 - [ ] `client.loop()` chamado com frequência no `loop()`
 - [ ] Relés inicializados **fechados** no `setup()`
@@ -65,7 +70,7 @@ executado — não existe outro canal de confirmação obrigatório.
 2. No aplicativo, abra a válvula da Linha 1.
 3. Esperado no monitor serial:
    ```
-   [MQTT] mensagem em devices/Ceres_Atlas/command (78 bytes)
+   [MQTT] mensagem em ceres/irrigacao/comandos (78 bytes)
    [CMD] Linha 1 -> ABERTA (GPIO 13)
    ```
 

@@ -54,6 +54,18 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.1
+
+# Ícone do launcher gerado a partir do símbolo do CERES.
+# Regenerar com: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/logo/Símbolo-Ceres-1.png"
+  # Fundo branco: o símbolo é laranja com fundo transparente, então usamos
+  # um adaptive icon (Android 8+) com fundo branco e o símbolo em primeiro plano.
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/logo/Símbolo-Ceres-1.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

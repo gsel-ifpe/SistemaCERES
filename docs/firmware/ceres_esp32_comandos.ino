@@ -6,7 +6,7 @@
  * EXECUTAR os comandos de abrir/fechar válvula enviados pelo sistema.
  *
  * O que o servidor faz (já pronto e testado):
- *   • publica em  devices/<device_id>/command   com QoS 1
+ *   • publica em  ceres/irrigacao/comandos   com QoS 1
  *   • payload:    {"command":"valve","line_id":1,"state":"open","timestamp":"..."}
  *   • a decisão de abrir/fechar (comparação umidade x limite) é feita NO
  *     SERVIDOR — o firmware só precisa obedecer e reportar.
@@ -30,8 +30,11 @@
 // Se o seu firmware já define o endpoint, use o dele e apague esta linha.
 #define AWS_IOT_ENDPOINT "a2n2vfvla07u63-ats.iot.us-east-1.amazonaws.com"
 
-#define TOPIC_TELEMETRY "sensors/" DEVICE_ID "/telemetry"
-#define TOPIC_COMMAND   "devices/" DEVICE_ID "/command"   // <<< o que falta assinar
+// ATENÇÃO: estes são os tópicos REAIS autorizados pela policy do certificado
+// do device no IoT Core. Não use "sensors/.../telemetry" nem "devices/.../command"
+// — esse padrão genérico NÃO está liberado na policy e a AWS vai recusar a conexão.
+#define TOPIC_TELEMETRY "ceres/irrigacao/dados"
+#define TOPIC_COMMAND   "ceres/irrigacao/comandos"   // <<< o que falta assinar
 
 // ─── AJUSTE 2: mapeamento das válvulas ──────────────────────────────────────
 // Informe o GPIO que aciona o relé de CADA linha, na ordem (linha 1, 2, 3...).
@@ -127,7 +130,7 @@ void conectarMQTT() {
       Serial.printf("falhou (rc=%d). Nova tentativa em 5s.\n", client.state());
       // rc = -2 costuma indicar problema de certificado/politica no IoT Core:
       // a policy do certificado precisa permitir iot:Subscribe e iot:Receive
-      // no tópico devices/<device_id>/command — senão a AWS derruba a conexão.
+      // no tópico ceres/irrigacao/comandos — senão a AWS derruba a conexão.
       delay(5000);
     }
   }
@@ -178,7 +181,7 @@ void loop() {
  *   1. Suba só o subscribe + o Serial.println do callback.
  *   2. No aplicativo, abra a válvula da Linha 1.
  *   3. Se aparecer no monitor serial:
- *        [MQTT] mensagem em devices/Ceres_Atlas/command (78 bytes)
+ *        [MQTT] mensagem em ceres/irrigacao/comandos (78 bytes)
  *        [CMD] Linha 1 -> ABERTA (GPIO 13)
  *      ...está funcionando. A partir daí é só ligar no relé.
  * ------------------------------------------------------------------------- */

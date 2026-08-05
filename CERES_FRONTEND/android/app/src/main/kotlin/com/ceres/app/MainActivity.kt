@@ -1,4 +1,4 @@
-package com.example.teagfafdf
+package com.ceres.app
 
 import io.flutter.embedding.android.FlutterActivity
 

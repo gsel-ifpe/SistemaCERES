@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Necessária para o app acessar a API (o build de release NÃO herda a
+         permissão dos manifests de debug/profile — sem esta linha, o app não
+         resolve o domínio: "No address associated with hostname"). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="teagfafdf"
+        android:label="CERES"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
