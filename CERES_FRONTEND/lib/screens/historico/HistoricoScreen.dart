@@ -1,4 +1,5 @@
 // lib/screens/historico/HistoricoScreen.dart
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -726,8 +727,21 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
           if (v > maxY) maxY = v;
         }
       }
+      // Série vazia (nenhum ponto): usa a faixa completa em vez de 1e9/-1e9.
+      if (minY > maxY) {
+        minY = 0;
+        maxY = 100;
+      }
+
       final pad = ((maxY - minY) * 0.15).clamp(2.0, 50.0);
-      final loY = minY - pad, hiY = maxY + pad;
+      // Passo redondo, com os limites alinhados a ele. Sem intervalo
+      // explícito o fl_chart escolhe o passo sozinho; em faixas estreitas
+      // isso produz marcas cujos rótulos, arredondados a inteiro, repetem o
+      // mesmo texto e saem impressos um sobre o outro.
+      final passoY = _passoRedondo((maxY - minY + 2 * pad) / 5);
+      // Umidade não é negativa nem passa de 100%.
+      final loY = math.max(0.0, ((minY - pad) / passoY).floorToDouble() * passoY);
+      final hiY = math.min(100.0, ((maxY + pad) / passoY).ceilToDouble() * passoY);
 
       final bars = <LineChartBarData>[];
       for (int i = 0; i < display.length; i++) {
@@ -775,6 +789,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
             gridData: FlGridData(
               show: true,
               drawVerticalLine: false,
+              horizontalInterval: passoY,
               getDrawingHorizontalLine: (v) =>
                   FlLine(color: AppColors.borda.withOpacity(0.7), strokeWidth: 1),
             ),
@@ -787,10 +802,19 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
               leftTitles: AxisTitles(
                 sideTitles: SideTitles(
                   showTitles: true,
-                  reservedSize: 42,
-                  getTitlesWidget: (v, m) => Text('${v.toStringAsFixed(0)}$unit',
-                      style: const TextStyle(
-                          fontSize: 10, color: AppColors.textoFraco)),
+                  reservedSize: 44,
+                  interval: passoY,
+                  getTitlesWidget: (v, m) {
+                    // O fl_chart pede rótulo também para as bordas exatas do
+                    // eixo; desenhá-las repetiria o valor já rotulado logo
+                    // acima, sobrepondo os dois textos.
+                    if (v < loY - 0.001 || v > hiY + 0.001) {
+                      return const SizedBox.shrink();
+                    }
+                    return Text('${v.toStringAsFixed(0)}$unit',
+                        style: const TextStyle(
+                            fontSize: 10, color: AppColors.textoFraco));
+                  },
                 ),
               ),
               bottomTitles: AxisTitles(
@@ -980,6 +1004,27 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
       item(AppColors.verdeClaro, 'Ideal'),
       item(AppColors.verdeAgua, 'Úmido (>80%)'),
     ]);
+  }
+
+  /// Passo "redondo" (1, 2, 5, 10, 20, 50…) mais próximo do valor bruto.
+  ///
+  /// Nunca devolve menos que 1, nem fração: os rótulos do eixo são inteiros
+  /// (`toStringAsFixed(0)`), então um passo menor que 1 faria duas marcas
+  /// distintas imprimirem o MESMO texto — exatamente a sobreposição que esta
+  /// função existe para evitar. Com passo inteiro e limites alinhados a ele,
+  /// todo rótulo é único e igualmente espaçado.
+  double _passoRedondo(double bruto) {
+    if (!bruto.isFinite || bruto <= 1) return 1;
+    final mag = math.pow(10, (math.log(bruto) / math.ln10).floor()).toDouble();
+    final norm = bruto / mag;
+    final passo = norm < 1.5
+        ? 1.0
+        : norm < 3
+            ? 2.0
+            : norm < 7
+                ? 5.0
+                : 10.0;
+    return math.max(1.0, passo * mag);
   }
 
   /// Gradiente vertical: a cor varia conforme o nível de umidade (eixo Y).
