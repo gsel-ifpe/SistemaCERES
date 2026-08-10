@@ -24,10 +24,33 @@ Broker: **AWS IoT Core** — `a2n2vfvla07u63-ats.iot.us-east-1.amazonaws.com:888
 
 ### Comando enviado pelo servidor
 ```json
-{ "command": "valve", "line_id": 1, "state": "open", "timestamp": "2026-08-04T23:40:29Z" }
+{ "device_id": "Ceres_Atlas", "command": "valve", "line_id": 1, "state": "open", "timestamp": "2026-08-04T23:40:29Z" }
 ```
+- `device_id` — **para quem é o comando**. Ver o aviso abaixo.
 - `line_id` — número da linha de irrigação (começa em 1)
 - `state` — `"open"` (abrir) ou `"closed"` (fechar)
+
+> 🚨 **O tópico de comandos é compartilhado — confira o `device_id`.**
+>
+> `ceres/irrigacao/comandos` é o mesmo para todos os equipamentos, e o MQTT
+> entrega toda mensagem a todo assinante. Sem conferir o `device_id`, **abrir a
+> válvula de um produtor abre a válvula de todos os equipamentos do sistema**,
+> inclusive os de outros donos.
+>
+> ```c
+> const char* alvo = doc["device_id"] | "";
+> if (strcmp(alvo, DEVICE_ID) != 0) return;   // não é para mim
+> ```
+>
+> Descarte também quando `device_id` não vier: um comando sem destinatário
+> declarado, num tópico compartilhado, não tem como ser atribuído a este
+> equipamento.
+>
+> Isso é um remendo. A correção estrutural é dar um tópico a cada equipamento
+> (`ceres/irrigacao/comandos/<device_code>`), para que a política do certificado
+> impeça um equipamento de sequer escutar os comandos dos outros. Exige mudar a
+> *policy* no IoT Core, o `MQTT_COMMAND_TOPIC` do servidor e o `subscribe` do
+> firmware — os três ao mesmo tempo.
 
 Também pode chegar `"command": "automation"` — **pode ignorar**. É apenas
 informativo: a comparação umidade × limite é feita no servidor, que envia o
@@ -44,6 +67,8 @@ executado — não existe outro canal de confirmação obrigatório.
 
 - [ ] `client.setCallback(...)` registrado
 - [ ] `client.subscribe("ceres/irrigacao/comandos", 1)` **após cada conexão**
+- [ ] **`device_id` conferido no início do callback** — sem isso o comando de
+      um produtor aciona a válvula de todos
 - [ ] `client.setBufferSize(2048)` — o padrão (256 B) descarta a telemetria
 - [ ] `client.loop()` chamado com frequência no `loop()`
 - [ ] Relés inicializados **fechados** no `setup()`

@@ -51,6 +51,7 @@ export function initMQTT() {
   return new Promise((resolve) => {
     const { url, options, label } = buildConnection();
     logger.info(`Conectando ao broker MQTT: ${label}`);
+    avisarTopicoCompartilhado();
 
     client = mqtt.connect(url, options);
 
@@ -90,7 +91,14 @@ export function getMqttClient() {
 //   MQTT_COMMAND_TOPIC=devices/{device}/command   (padrão)
 //   MQTT_COMMAND_TOPIC=ceres/{device}/cmd         (exemplo alternativo)
 // O marcador {device} é substituído pelo device_code.
+//
+// SEM o marcador, o tópico é COMPARTILHADO: todo equipamento ligado ao broker
+// recebe todo comando, e cabe ao firmware descartar o que não é seu pelo
+// campo device_id do corpo. Isolar por tópico é mais seguro — a política do
+// certificado passa a impedir que um equipamento sequer escute os comandos
+// dos outros.
 const COMMAND_TOPIC = process.env.MQTT_COMMAND_TOPIC || 'devices/{device}/command';
+const TOPICO_COMPARTILHADO = !COMMAND_TOPIC.includes('{device}');
 
 export function commandTopic(device_code) {
   return COMMAND_TOPIC.replace('{device}', device_code);
@@ -98,10 +106,35 @@ export function commandTopic(device_code) {
 
 /// Publica um comando para o dispositivo. Retorna false se o broker estiver
 /// indisponível (o chamador decide como reportar).
+///
+/// O device_id é carimbado aqui, e não em cada chamador, para que nenhum
+/// comando saia sem destinatário declarado. Num tópico compartilhado é a
+/// única coisa que permite ao firmware saber que a mensagem é para ele.
 export function publishCommand(device_code, payload) {
   if (!client || !client.connected) return false;
-  client.publish(commandTopic(device_code), JSON.stringify(payload), { qos: 1 });
+  // device_id por último de propósito: o destinatário vem do argumento, que é
+  // o mesmo usado para montar o tópico. Se viesse antes, um payload com
+  // device_id próprio sobreporia o alvo real e o firmware descartaria (ou
+  // pior, outro equipamento aceitaria) o comando.
+  const corpo = { ...payload, device_id: device_code };
+  client.publish(commandTopic(device_code), JSON.stringify(corpo), { qos: 1 });
   return true;
 }
 
-export default { initMQTT, getMqttClient, commandTopic, publishCommand };
+/// Avisa, uma vez na subida, que o tópico configurado não separa
+/// destinatários. Fica no log de produção porque a consequência é física:
+/// abrir a válvula de um produtor abre a de todos.
+export function avisarTopicoCompartilhado() {
+  if (!TOPICO_COMPARTILHADO) return;
+  logger.warn(
+    `MQTT_COMMAND_TOPIC="${COMMAND_TOPIC}" não contém {device}: o tópico de ` +
+      'comandos é compartilhado. Todo equipamento ligado ao broker recebe todo ' +
+      'comando e só não o executa se o firmware conferir o device_id do corpo. ' +
+      'Para isolar de fato, use algo como "ceres/irrigacao/comandos/{device}" e ' +
+      'atualize a política do certificado e o firmware.',
+  );
+}
+
+export default {
+  initMQTT, getMqttClient, commandTopic, publishCommand, avisarTopicoCompartilhado,
+};

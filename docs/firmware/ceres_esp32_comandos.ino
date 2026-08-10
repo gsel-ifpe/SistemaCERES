@@ -83,6 +83,26 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
+  /* -------------------------------------------------------------------------
+   * PASSO 2a: DESCARTAR COMANDO QUE NÃO É DESTE EQUIPAMENTO.
+   *
+   * O tópico ceres/irrigacao/comandos é COMPARTILHADO: todo ESP32 ligado ao
+   * broker recebe todo comando publicado pelo servidor. Sem esta conferência,
+   * abrir a válvula de um produtor abre a válvula de TODOS os equipamentos do
+   * sistema — inclusive os de outros donos.
+   *
+   * O servidor carimba o destinatário no campo device_id.
+   *
+   * Se device_id não vier (servidor antigo), o comando é descartado. Recusar
+   * é mais seguro que obedecer: um comando sem destinatário declarado, num
+   * tópico compartilhado, não tem como ser atribuído a este equipamento.
+   * ---------------------------------------------------------------------- */
+  const char* alvo = doc["device_id"] | "";
+  if (strcmp(alvo, DEVICE_ID) != 0) {
+    Serial.printf("[MQTT] ignorado: comando para '%s', aqui e '%s'\n", alvo, DEVICE_ID);
+    return;
+  }
+
   const char* command = doc["command"] | "";
 
   // Comando de válvula — é o que interessa.
