@@ -1,0 +1,73 @@
+{
+  "ambiente": {
+    "data_hora_utc": "2026-08-08T00:01:56.805Z",
+    "alvo": "http://127.0.0.1:8080/api",
+    "node": "v25.1.0",
+    "plataforma": "Linux 6.17.0-1017-aws x64",
+    "distribuicao": "Alpine Linux v3.22",
+    "cpu_modelo": "Intel(R) Xeon(R) Platinum 8259CL CPU @ 2.50GHz",
+    "cpu_nucleos": 2,
+    "memoria_total_mb": 911,
+    "memoria_livre_mb": 163,
+    "carga_media": [
+      0.71,
+      0.22,
+      0.07
+    ]
+  },
+  "parametros": {
+    "REQUISICOES": 500,
+    "CONCORRENCIA": 1,
+    "AQUECIMENTO": 200
+  },
+  "resultados": [
+    {
+      "nome": "Verificação de disponibilidade",
+      "caminho": "/health",
+      "requisicoes": 500,
+      "concorrencia": 1,
+      "sucessos": 500,
+      "erros": 0,
+      "duracao_s": 0.484,
+      "vazao_req_s": 1032.3,
+      "p50_ms": 0.67,
+      "p95_ms": 1.53,
+      "p99_ms": 5.15,
+      "media_ms": 0.87,
+      "min_ms": 0.52,
+      "max_ms": 6.79
+    },
+    {
+      "nome": "Listagem de dispositivos",
+      "caminho": "/devices",
+      "requisicoes": 500,
+      "concorrencia": 1,
+      "sucessos": 500,
+      "erros": 0,
+      "duracao_s": 1.086,
+      "vazao_req_s": 460.3,
+      "p50_ms": 1.81,
+      "p95_ms": 3.44,
+      "p99_ms": 7.74,
+      "media_ms": 2.11,
+      "min_ms": 1.67,
+      "max_ms": 14.82
+    },
+    {
+      "nome": "Consulta de leituras recentes",
+      "caminho": "/sensors/recent/Ceres_Atlas",
+      "requisicoes": 500,
+      "concorrencia": 1,
+      "sucessos": 500,
+      "erros": 0,
+      "duracao_s": 3.474,
+      "vazao_req_s": 143.9,
+      "p50_ms": 5.94,
+      "p95_ms": 8.28,
+      "p99_ms": 11.86,
+      "media_ms": 6.36,
+      "min_ms": 5.1,
+      "max_ms": 32.94
+    }
+  ]
+}
