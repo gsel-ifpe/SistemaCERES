@@ -1,6 +1,5 @@
 // src/controllers/valve.controller.js
 import { ValveConfig } from '../models/ValveConfig.js';
-import { Device } from '../models/Device.js';
 import { getMqttClient, publishCommand, commandTopic } from '../config/mqtt.js';
 import { setCfg } from '../utils/valveCache.js';
 import logger from '../utils/logger.js';
@@ -10,15 +9,7 @@ export async function getValves(req, res) {
   try {
     const { device_code } = req.params;
 
-    // Garante que o device existe e pertence ao usuário
-    const where =
-      req.user.role === 'administrador'
-        ? { device_code, soft_delete: false }
-        : { device_code, user_id: req.user.id, soft_delete: false };
-
-    const device = await Device.findOne({ where });
-    if (!device) return res.status(404).json({ error: 'Dispositivo não encontrado.' });
-
+    // Existência e propriedade já garantidas por authorizeDevice (req.device).
     const configs = await ValveConfig.findAll({ where: { device_code }, order: [['line_id', 'ASC']] });
 
     // Se ainda não existem configs, retorna 3 linhas com padrão
