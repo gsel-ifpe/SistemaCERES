@@ -1,0 +1,49 @@
+# Sobreposição de DESENVOLVIMENTO.
+#
+# O Compose carrega este arquivo sozinho quando se roda `docker compose up`
+# sem informar -f. Ele existe para uma coisa só: impedir que a stack local
+# converse com a infraestrutura de PRODUÇÃO.
+#
+# O .env do projeto guarda IOT_ENDPOINT, os caminhos dos certificados e as
+# credenciais da AWS. Sem esta sobreposição, o servidor local conecta no AWS
+# IoT Core real e grava no DynamoDB real — um comando de válvula disparado
+# num teste chega ao equipamento em campo, e leituras de teste entram na base
+# de produção.
+#
+# Zerar as quatro variáveis do IoT faz buildConnection() cair no Mosquitto que
+# sobe aqui ao lado; definir DYNAMO_ENDPOINT faz o SDK apontar para o
+# DynamoDB Local. As credenciais viram valores de fachada para que, mesmo com
+# erro de configuração, não exista caminho até a conta real.
+#
+# PRODUÇÃO NÃO É AFETADA: o deploy usa -f explícito
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml ...
+# e, quando -f é informado, o Compose ignora este arquivo.
+services:
+  server:
+    environment:
+      # Vazio derruba a condição que escolhe o IoT Core em buildConnection().
+      IOT_ENDPOINT: ""
+      IOT_CERT_PATH: ""
+      IOT_KEY_PATH: ""
+      IOT_CA_PATH: ""
+      MQTT_URL: "mqtt://mosquitto:1883"
+      # Os TÓPICOS ficam como estão no .env, de propósito. Trocá-los aqui faria
+      # o ambiente local deixar de espelhar produção: ferramentas que leem o
+      # .env (o simulador, por exemplo) publicariam num tópico que o servidor
+      # não escuta, e problemas de tópico só apareceriam depois do deploy.
+      # O que se isola aqui é a INFRAESTRUTURA, não o protocolo.
+      DYNAMO_ENDPOINT: "http://dynamodb-local:8000"
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
+      NODE_ENV: "development"
+
+  # A criação da tabela precisa apontar para o mesmo lugar, senão o servidor
+  # sobe contra uma base que não existe.
+  dynamo-init:
+    environment:
+      DYNAMO_ENDPOINT: "http://dynamodb-local:8000"
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy

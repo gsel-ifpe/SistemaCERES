@@ -14,6 +14,9 @@
  *   node scripts/simulador.mjs --zero 3          # sensor presente reportando 0
  *
  * Parâmetros:
+ *   --broker <url>      broker MQTT; rodando fora do Docker use
+ *                       mqtt://localhost:1883 (o MQTT_URL do .env aponta para
+ *                       o nome do serviço no Compose, que só resolve lá dentro)
  *   --device <código>   código do dispositivo             (padrão Ceres_Sim)
  *   --lines <n>         quantidade de linhas              (padrão 7)
  *   --sensors <n>       sensores por linha                (padrão 2)
@@ -52,6 +55,7 @@ const listaLinhas = (nome) =>
       .filter(Number.isInteger),
   );
 
+const BROKER = texto('broker', '');
 const DEVICE = texto('device', 'Ceres_Sim');
 const N_LINHAS = Math.max(1, numero('lines', 7));
 const N_SENSORES = Math.max(1, numero('sensors', 2));
@@ -106,7 +110,23 @@ for (let id = 1; id <= N_LINHAS; id++) {
 function conexao() {
   const { IOT_ENDPOINT, IOT_CERT_PATH, IOT_KEY_PATH, IOT_CA_PATH } = process.env;
 
-  if (IOT_ENDPOINT && IOT_CERT_PATH && IOT_KEY_PATH && IOT_CA_PATH) {
+  // Existir no .env não basta: os caminhos ali apontam para dentro do
+  // contêiner, então rodar o simulador direto na máquina encontrava a
+  // variável definida e quebrava ao abrir o arquivo. Conferir a leitura antes
+  // de escolher o IoT Core evita a falha e deixa claro o que aconteceu.
+  const certificadosLegiveis =
+    Boolean(IOT_ENDPOINT) &&
+    [IOT_CERT_PATH, IOT_KEY_PATH, IOT_CA_PATH].every((p) => p && fs.existsSync(p));
+
+  if (IOT_ENDPOINT && !certificadosLegiveis) {
+    console.warn(
+      'AVISO: IOT_ENDPOINT está definido, mas os certificados não foram\n' +
+        '       encontrados nos caminhos do .env — eles valem dentro do\n' +
+        '       contêiner, não aqui. Usando o broker local.\n',
+    );
+  }
+
+  if (certificadosLegiveis) {
     return {
       url: `mqtts://${IOT_ENDPOINT}:8883`,
       options: {
@@ -125,7 +145,10 @@ function conexao() {
     };
   }
 
-  const url = process.env.MQTT_URL || 'mqtt://localhost:1883';
+  // O MQTT_URL do .env usa o nome do serviço no Compose (mqtt://mosquitto),
+  // que só resolve dentro da rede do Docker. Rodando aqui fora, --broker
+  // aponta para a porta publicada.
+  const url = BROKER || process.env.MQTT_URL || 'mqtt://localhost:1883';
   return {
     url,
     options: {
