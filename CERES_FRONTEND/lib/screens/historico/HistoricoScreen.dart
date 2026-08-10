@@ -163,6 +163,21 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
     return !u.isBefore(_start!) && !u.isAfter(_end!);
   }
 
+  /// Converte o valor cru em medida aproveitável, ou null se não for medida.
+  ///
+  /// Zero não é leitura de umidade: é o que uma linha sem sensor instalado —
+  /// ou com sensor desconectado — acaba reportando. Num módulo de muitas
+  /// linhas como o Ceres_Atlas, bastam algumas linhas mudas para puxar a média
+  /// do campo para baixo e fazer o solo parecer mais seco do que está.
+  ///
+  /// O backend já descarta linhas que chegam sem sensores; este filtro cobre o
+  /// caso do sensor presente que devolve 0.
+  static double? _valorUtil(dynamic v) {
+    final d = v is num ? v.toDouble() : double.tryParse('$v');
+    if (d == null || d <= 0) return null;
+    return d;
+  }
+
   /// lineId -> (tsIso -> valor médio) considerando sensor + período.
   Map<int, Map<String, double>> _seriesByLine() {
     final Map<int, Map<String, List<double>>> acc = {};
@@ -171,8 +186,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
       if (!_inRange(r)) continue;
       final line = (r['line_id'] as num?)?.toInt() ?? 0;
       final ts = (r['read_time'] ?? r['timestamp'] ?? '').toString();
-      final v = r['value'];
-      final d = v is num ? v.toDouble() : double.tryParse('$v');
+      final d = _valorUtil(r['value']);
       if (d == null) continue;
       acc.putIfAbsent(line, () => {}).putIfAbsent(ts, () => []).add(d);
     }
@@ -214,8 +228,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
       if (r['sensor_type'] != _sensorType) continue;
       if (!_inRange(r)) continue;
       final ts = (r['read_time'] ?? r['timestamp'] ?? '').toString();
-      final v = r['value'];
-      final d = v is num ? v.toDouble() : double.tryParse('$v');
+      final d = _valorUtil(r['value']);
       if (d == null) continue;
       acc.putIfAbsent(ts, () => []).add(d);
     }
