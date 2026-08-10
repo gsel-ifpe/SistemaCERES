@@ -413,10 +413,16 @@ class _MonitoramentoScreenState extends State<MonitoramentoScreen> {
         ]),
       );
 
+  /// Dia e hora do instante informado, sem segundos (ex.: "10/08 12:37").
+  ///
+  /// O dia importa: as leituras carimbam o relógio do próprio equipamento
+  /// (payload.timestamp), enquanto "Última atualização" carimba o relógio do
+  /// servidor (last_seen). Sem a data, um RTC defasado passa despercebido.
   String _formatTs(String iso) {
     try {
       final dt = DateTime.parse(iso).toLocal();
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+      String dois(int n) => n.toString().padLeft(2, '0');
+      return '${dois(dt.day)}/${dois(dt.month)} ${dois(dt.hour)}:${dois(dt.minute)}';
     } catch (_) {
       return iso;
     }
