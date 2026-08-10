@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon --watch src --exec \"node src/server.js\"",
-    "test": "node --test test/api.test.mjs"
+    "test": "node --test test/",
+    "test:unidade": "node --test test/validacao.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1057.0",
