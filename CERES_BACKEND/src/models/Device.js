@@ -15,6 +15,11 @@ export const Device = sequelize.define('Device', {
   // O status "online" é derivado deste campo (ver device.controller),
   // de forma que reinícios do servidor NÃO deixam o device preso em "online".
   last_seen: { type: DataTypes.DATE, allowNull: true },
+  // Como o firmware foi compilado: 'umidade' (avg_humidity em %) ou
+  // 'temperatura' (avg_humidity em °C do solo). Null = firmware anterior ao
+  // campo, tratado como 'umidade'. O app usa isto para não oferecer a
+  // automação por limite de umidade a um equipamento em modo temperatura.
+  irrigation_mode: { type: DataTypes.STRING, allowNull: true },
   // Conectividade reportada pelo ESP32 na telemetria
   rtc_synced: { type: DataTypes.BOOLEAN, allowNull: true },
   wifi: { type: DataTypes.BOOLEAN, allowNull: true },

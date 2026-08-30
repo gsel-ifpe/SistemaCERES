@@ -82,13 +82,44 @@ async function batchSave(items) {
   await Promise.all(chunks.map(saveChunk));
 }
 
+// Firmwares compilados em MODO_TEMPERATURA mandam a temperatura do solo em
+// graus dentro de avg_humidity — o campo carrega outra grandeza, não outro
+// número. Comparar isso com humidity_limit (em %) decide irrigação por
+// coincidência: solo a 28 °C passa por "28% de umidade" e abre a válvula
+// contra um limite de 40%. Quando o device declara esse modo, a automação
+// server-side se cala e deixa a decisão com a automação local do firmware,
+// que sabe o que o número significa.
+const MODO_SEM_AUTOMACAO_SERVIDOR = 'temperatura';
+
+// Um aviso por device a cada 30 min: o motivo do silêncio precisa aparecer no
+// log, mas a telemetria chega a cada 5 minutos e repetir a cada ciclo afogaria
+// o resto.
+const _avisoModo = new Map();
+const AVISO_MODO_INTERVALO_MS = 30 * 60_000;
+function avisarModoIncompativel(device_code) {
+  const agora = Date.now();
+  if (agora - (_avisoModo.get(device_code) || 0) < AVISO_MODO_INTERVALO_MS) return;
+  _avisoModo.set(device_code, agora);
+  logger.warn(
+    `${device_code} reporta irrigation_mode="${MODO_SEM_AUTOMACAO_SERVIDOR}": ` +
+      'avg_humidity vem em °C, não em %. A automação do servidor fica desligada ' +
+      'para este equipamento — quem decide é a automação local do firmware. ' +
+      'Para usar a automação do servidor, compile o firmware em MODO_UMIDADE.',
+  );
+}
+
 // ── Sincroniza estado + AUTOMAÇÃO server-side ─────────
 // Para cada linha: (1) registra o estado reportado pelo device; (2) se a
 // automação está ligada, compara a umidade com o limite e ENVIA o comando de
 // abrir/fechar — assim funciona com o simulador e com qualquer firmware que
 // apenas obedeça comandos de válvula. Histerese evita oscilação no limite.
-async function processLines(device_code, lines) {
+//
+// irrigationMode vem da raiz da telemetria. Ausente (firmware antigo, ou o
+// simulador) significa umidade %, que era a única interpretação possível antes
+// do campo existir — o comportamento não muda para quem já estava no ar.
+async function processLines(device_code, lines, irrigationMode) {
   const client = getMqttClient();
+  const automacaoServidorPermitida = irrigationMode !== MODO_SEM_AUTOMACAO_SERVIDOR;
   for (const line of lines) {
     let cfg = getCfg(device_code, line.line_id);
     if (!cfg) {
@@ -124,6 +155,11 @@ async function processLines(device_code, lines) {
     }
 
     // (2) automação: decide o estado desejado e comanda se for diferente
+    if (cfg.automation_enabled && !automacaoServidorPermitida) {
+      avisarModoIncompativel(device_code);
+      continue;
+    }
+
     if (cfg.automation_enabled && client && client.connected &&
         typeof line.avg_humidity === 'number') {
       const limit = cfg.humidity_limit ?? 40;
@@ -170,6 +206,11 @@ if (!client) {
         // Atualiza last_seen + conectividade reportada pelo ESP32
         const conn = {};
         if (typeof payload.rtc_synced === 'boolean') conn.rtc_synced = payload.rtc_synced;
+        // Guardado no device para o app saber se pode oferecer a automação do
+        // servidor: em modo temperatura o limite em % não se aplica.
+        if (typeof payload.irrigation_mode === 'string') {
+          conn.irrigation_mode = payload.irrigation_mode;
+        }
         if (payload.connectivity) {
           if (typeof payload.connectivity.wifi === 'boolean') conn.wifi = payload.connectivity.wifi;
           if (typeof payload.connectivity.aws === 'boolean') conn.aws = payload.connectivity.aws;
@@ -216,7 +257,7 @@ if (!client) {
           // Grava leituras (lote) e processa válvulas/automação em paralelo
           await Promise.all([
             batchSave(items),
-            processLines(device_id, payload.lines),
+            processLines(device_id, payload.lines, payload.irrigation_mode),
           ]);
 
           // Empurra a telemetria em tempo real para o app (sem polling)
@@ -225,6 +266,7 @@ if (!client) {
             read_time: readTime,
             status: 'online',
             rtc_synced: payload.rtc_synced,
+            irrigation_mode: payload.irrigation_mode,
             connectivity: payload.connectivity,
             lines: linesWithSensors.map((l) => ({
               line_id: l.line_id,

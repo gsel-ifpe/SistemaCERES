@@ -51,6 +51,11 @@ export function initMQTT() {
   return new Promise((resolve) => {
     const { url, options, label } = buildConnection();
     logger.info(`Conectando ao broker MQTT: ${label}`);
+    // Os dois tópicos no log de subida. Um MQTT_COMMAND_TOPIC errado não gera
+    // erro em lugar nenhum — o publish é aceito e o comando some num tópico
+    // sem ouvinte —, então a única forma de perceber é ver o valor em uso.
+    logger.info(`Telemetria (assina): ${TELEMETRY_TOPIC}`);
+    logger.info(`Comandos (publica): ${COMMAND_TOPIC}`);
     avisarTopicoCompartilhado();
 
     client = mqtt.connect(url, options);

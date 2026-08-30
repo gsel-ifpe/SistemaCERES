@@ -27,6 +27,9 @@
  *   --mute <l1,l2>      linhas que reportam sensors: []
  *   --zero <l1,l2>      linhas cujo sensor reporta 0
  *   --rtc-off           reporta rtc_synced: false
+ *   --mode <modo>       irrigation_mode: 'umidade' ou 'temperatura'. Em
+ *                       'temperatura' o servidor não decide (avg_humidity vem
+ *                       em °C). Omitido = firmware anterior ao campo.
  *
  * O dispositivo precisa estar cadastrado no sistema com este código, senão o
  * servidor grava a telemetria mas não encontra o dono para aplicar automação.
@@ -66,6 +69,12 @@ const EVAPORACAO = numero('evaporation', 0.35);
 const MUDAS = listaLinhas('mute');
 const ZERADAS = listaLinhas('zero');
 const RTC_SYNCED = !marcado('rtc-off');
+
+// Espelha o MODO_IRRIGACAO com que o firmware foi compilado. Em 'temperatura'
+// o avg_humidity carrega graus do solo, não %, e o servidor não deve tentar
+// decidir por ele. Vazio omite o campo, reproduzindo o firmware anterior ao
+// campo existir.
+const MODO = texto('mode', '');
 
 const UMIDADE_MIN = 5;
 const UMIDADE_MAX = 95;
@@ -177,10 +186,11 @@ console.log(
 
 if (!PADRAO_COMANDO.includes('{device}') && !PADRAO_COMANDO.includes('+')) {
   console.warn(
-    `AVISO: o tópico de comando (${PADRAO_COMANDO}) não distingue o destinatário e\n` +
-      `       o comando publicado pelo servidor não carrega o device_id. Se houver\n` +
-      `       outro equipamento ligado ao mesmo broker, ele obedecerá aos comandos\n` +
-      `       destinados a este simulador — e vice-versa.\n`,
+    `AVISO: o tópico de comando (${PADRAO_COMANDO}) não distingue o destinatário:\n` +
+      `       todo equipamento ligado ao broker recebe todo comando. O que separa\n` +
+      `       um do outro é o device_id no corpo — o servidor carimba, e este\n` +
+      `       simulador descarta o que não é dele, igual ao firmware. Um ESP32\n` +
+      `       antigo, sem esse filtro, ainda obedeceria a comandos alheios.\n`,
   );
 }
 
@@ -210,6 +220,15 @@ cliente.on('message', (topico, mensagem) => {
     cmd = JSON.parse(mensagem.toString());
   } catch {
     console.warn('comando ilegível:', mensagem.toString().slice(0, 80));
+    return;
+  }
+
+  // Mesmo filtro do firmware: no tópico compartilhado todo equipamento recebe
+  // todo comando, e obedecer ao que é de outro abre a válvula da lavoura
+  // errada. Comando sem destinatário declarado também é descartado — é o que
+  // o ESP32 faz, e o simulador só serve como ensaio se fizer igual.
+  if ((cmd.device_id ?? '') !== DEVICE) {
+    console.log(`  ← ignorado: comando para '${cmd.device_id ?? '(sem device_id)'}'`);
     return;
   }
 
@@ -288,6 +307,7 @@ function publicar() {
     connectivity: { wifi: true, aws: true },
     lines: partes,
   };
+  if (MODO) payload.irrigation_mode = MODO;
 
   cliente.publish(TOPICO_TELEMETRIA, JSON.stringify(payload), { qos: 1 }, (err) => {
     if (err) console.error('falha ao publicar:', err.message);

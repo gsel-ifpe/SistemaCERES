@@ -82,8 +82,15 @@ IOT_CERT_PATH=/usr/src/app/certs/device.pem.crt
 IOT_KEY_PATH=/usr/src/app/certs/private.pem.key
 IOT_CA_PATH=/usr/src/app/certs/AmazonRootCA1.pem
 IOT_CLIENT_ID=ceres-backend
-MQTT_TELEMETRY_TOPIC=#
+MQTT_TELEMETRY_TOPIC=ceres/irrigacao/dados
+MQTT_COMMAND_TOPIC=ceres/irrigacao/comandos
 ```
+
+> ⚠️ **`MQTT_COMMAND_TOPIC` não é opcional.** Sem ela o backend usa o padrão
+> `devices/{device}/command`, que o firmware não assina. E como a política do
+> IoT Core hoje é `*`, a AWS **aceita** o publish: o log diz "comando enviado",
+> o app mostra a válvula aberta e nada acontece no campo. Confira no log de
+> subida a linha `Comandos (publica): ceres/irrigacao/comandos`.
 
 Envie os **certificados do IoT Core** (da sua máquina):
 ```bash

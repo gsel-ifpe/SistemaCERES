@@ -7,8 +7,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon --watch src --exec \"node src/server.js\"",
-    "test": "node --test \"test/*.test.mjs\"",
-    "test:unidade": "node --test test/validacao.test.mjs"
+    "test": "node --env-file=.env --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "test:unidade": "node --test test/validacao.test.mjs",
+    "test:comandos": "node scripts/verificar-comandos.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1057.0",
