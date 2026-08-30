@@ -29,10 +29,24 @@ class _ControleScreenState extends State<ControleScreen> {
   Future<void> _autoRefresh() async {
     if (_busy) return; // não recarrega enquanto o usuário mexe
     await _loadLines(silent: true);
+    await _loadDevices(silent: true); // irrigation_mode pode ter mudado
   }
 
-  Future<void> _loadDevices() async {
-    setState(() => _loadingDevices = true);
+  /// O equipamento selecionado está mandando temperatura de solo no lugar de
+  /// umidade. Nesse caso a automação por limite de % não se aplica: o servidor
+  /// se recusa a decidir (comparar °C com um limite em % irrigaria por
+  /// coincidência numérica) e a decisão fica com a automação local do
+  /// equipamento. O controle manual continua valendo.
+  bool get _modoTemperatura {
+    final d = _devices.firstWhere(
+      (d) => (d['device_code'] as String?) == _selectedDeviceCode,
+      orElse: () => const <String, dynamic>{},
+    );
+    return d['irrigation_mode'] == 'temperatura';
+  }
+
+  Future<void> _loadDevices({bool silent = false}) async {
+    if (!silent) setState(() => _loadingDevices = true);
     try {
       final data = await ApiService.getDevices();
       if (!mounted) return;
@@ -45,9 +59,11 @@ class _ControleScreenState extends State<ControleScreen> {
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _devices = []);
+      // Numa atualização de fundo, uma falha de rede não pode apagar a lista
+      // que já está na tela: o seletor de dispositivo sumiria sozinho.
+      if (mounted && !silent) setState(() => _devices = []);
     } finally {
-      if (mounted) setState(() => _loadingDevices = false);
+      if (mounted && !silent) setState(() => _loadingDevices = false);
     }
   }
 
@@ -203,35 +219,54 @@ class _ControleScreenState extends State<ControleScreen> {
           const Text('Configuração de Automação',
               style:
                   TextStyle(fontWeight: FontWeight.w600, color: AppColors.marrom)),
+
+          // Sem umidade em %, o limite abaixo não tem o que comparar. Desligar
+          // o controle é mais honesto que deixá-lo mexer numa regra que o
+          // servidor vai ignorar.
+          if (_modoTemperatura) ...[
+            const SizedBox(height: 8),
+            _avisoModoTemperatura(),
+          ],
+
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Ativar automação'),
-            subtitle: const Text(
-                'Abre a válvula automaticamente quando a umidade fica abaixo do limite'),
-            value: automationEnabled,
-            onChanged: (value) async {
-              try {
-                await ApiService.setAutomation(_selectedDeviceCode!, lineId,
-                    enabled: value);
-                if (mounted) setState(() => line['automation_enabled'] = value);
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('Erro: $e')));
-                }
-              }
-            },
+            subtitle: Text(_modoTemperatura
+                ? 'Indisponível: este equipamento não está medindo umidade'
+                : 'Abre a válvula automaticamente quando a umidade fica abaixo do limite'),
+            value: automationEnabled && !_modoTemperatura,
+            onChanged: _modoTemperatura
+                ? null
+                : (value) async {
+                    try {
+                      await ApiService.setAutomation(
+                          _selectedDeviceCode!, lineId,
+                          enabled: value);
+                      if (mounted) {
+                        setState(() => line['automation_enabled'] = value);
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('Erro: $e')));
+                      }
+                    }
+                  },
           ),
           const SizedBox(height: 8),
           Text('Limite mínimo de umidade: ${humidityLimit.round()}%',
-              style: const TextStyle(fontWeight: FontWeight.w500)),
+              style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                  color: _modoTemperatura
+                      ? AppColors.textoFraco
+                      : AppColors.texto)),
           Slider(
             value: humidityLimit,
             min: 10,
             max: 80,
             divisions: 14,
             label: '${humidityLimit.round()}%',
-            onChanged: automationEnabled
+            onChanged: (automationEnabled && !_modoTemperatura)
                 ? (value) {
                     setState(() {
                       _busy = true;
@@ -239,7 +274,7 @@ class _ControleScreenState extends State<ControleScreen> {
                     });
                   }
                 : null,
-            onChangeEnd: automationEnabled
+            onChangeEnd: (automationEnabled && !_modoTemperatura)
                 ? (value) async {
                     try {
                       await ApiService.setAutomation(
@@ -256,8 +291,12 @@ class _ControleScreenState extends State<ControleScreen> {
                   }
                 : null,
           ),
-          const Text('Regra: se a umidade < limite → abre a válvula.',
-              style: TextStyle(fontSize: 12, color: AppColors.textoFraco)),
+          Text(
+              _modoTemperatura
+                  ? 'O equipamento decide sozinho quando irrigar. O controle manual acima continua funcionando.'
+                  : 'Regra: se a umidade < limite → abre a válvula.',
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textoFraco)),
         ],
       ),
     );
@@ -290,6 +329,36 @@ class _ControleScreenState extends State<ControleScreen> {
       ),
     );
   }
+
+  /// Explica por que a automação por umidade está fora do ar neste
+  /// equipamento. Sem isso o controle apareceria desligado sem motivo visível.
+  Widget _avisoModoTemperatura() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.alerta.withOpacity(0.10),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          border: Border(
+            left: BorderSide(color: AppColors.alerta, width: 3),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.thermostat, size: 18, color: AppColors.alerta),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Este equipamento está enviando temperatura do solo, não '
+                'umidade. Um limite em % não tem o que comparar, então a '
+                'automação por umidade fica indisponível — quem decide é o '
+                'próprio equipamento.',
+                style: const TextStyle(
+                    fontSize: 12, height: 1.4, color: AppColors.texto),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _info(String msg) => Container(
         width: double.infinity,
