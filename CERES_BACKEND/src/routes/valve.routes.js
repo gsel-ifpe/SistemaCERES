@@ -33,6 +33,12 @@ router.put(
     automation_enabled: { regra: booleano() },
     // Umidade é percentual: fora de 0–100 o limite nunca seria cruzado, e a
     // automação ficaria presa ligando ou desligando para sempre.
+    // A ordem entre mínimo e máximo é conferida no controller, que enxerga
+    // também o valor já gravado quando só um dos dois vem na requisição.
+    humidity_min: { regra: numero({ min: 0, max: 100 }) },
+    humidity_max: { regra: numero({ min: 0, max: 100 }) },
+    // Campo antigo, de limite único. Aceito para não quebrar aplicativo
+    // desatualizado; o controller o converte na faixa equivalente.
     humidity_limit: { regra: numero({ min: 0, max: 100 }) },
   }),
   setAutomation,

@@ -9,7 +9,8 @@ import { emitTelemetry } from '../config/socket.js';
 import { getCfg, setCfg } from '../utils/valveCache.js';
 import logger from '../utils/logger.js';
 
-// Margem para evitar a válvula "piscar" perto do limite (histerese).
+// Largura da faixa quando só existe o limite antigo, para reproduzir o
+// comportamento anterior à migração para mínimo e máximo explícitos.
 const AUTO_HYSTERESIS = 3;
 
 const TABLE = process.env.DYNAMO_TABLE || 'sensor_data';
@@ -129,12 +130,16 @@ async function processLines(device_code, lines, irrigationMode) {
           defaults: {
             valve_state: line.valve_state,
             automation_enabled: false,
+            humidity_min: 40.0,
+            humidity_max: 43.0,
             humidity_limit: 40.0,
           },
         });
         cfg = {
           valve_state: c.valve_state,
           automation_enabled: c.automation_enabled,
+          humidity_min: c.humidity_min,
+          humidity_max: c.humidity_max,
           humidity_limit: c.humidity_limit,
         };
         setCfg(device_code, line.line_id, cfg);
@@ -162,11 +167,18 @@ async function processLines(device_code, lines, irrigationMode) {
 
     if (cfg.automation_enabled && client && client.connected &&
         typeof line.avg_humidity === 'number') {
-      const limit = cfg.humidity_limit ?? 40;
+      // Faixa de operação. O fallback para humidity_limit cobre a configuração
+      // que ainda não passou pela migração — por exemplo, uma linha criada por
+      // um servidor antigo enquanto este subia.
+      const min = cfg.humidity_min ?? cfg.humidity_limit ?? 40;
+      const max = cfg.humidity_max ?? (min + AUTO_HYSTERESIS);
+
       const h = line.avg_humidity;
       let desired = line.valve_state;
-      if (h < limit) desired = true; // seco → abre
-      else if (h > limit + AUTO_HYSTERESIS) desired = false; // úmido o bastante → fecha
+      if (h < min) desired = true;        // seco → abre
+      else if (h > max) desired = false;  // úmido o bastante → fecha
+      // Entre min e max o estado anterior é preservado: é a zona morta que
+      // impede a válvula de oscilar quando a umidade estaciona no limite.
       if (desired !== line.valve_state) {
         publishCommand(device_code, {
           command: 'valve',
@@ -175,7 +187,7 @@ async function processLines(device_code, lines, irrigationMode) {
           timestamp: new Date().toISOString(),
         });
         logger.info(
-          `Automação ${device_code} L${line.line_id}: umidade ${h}% / limite ${limit}% → ${desired ? 'ABRIR' : 'FECHAR'}`
+          `Automação ${device_code} L${line.line_id}: umidade ${h}% / faixa ${min}–${max}% → ${desired ? 'ABRIR' : 'FECHAR'}`
         );
       }
     }

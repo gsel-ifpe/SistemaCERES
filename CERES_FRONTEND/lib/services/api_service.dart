@@ -246,16 +246,21 @@ class ApiService {
     }
   }
 
+  /// Configura a automação de uma linha.
+  ///
+  /// A faixa vai junta: o servidor recusa máximo menor ou igual ao mínimo, e
+  /// mandar só um dos dois deixaria a decisão a cargo do valor já gravado.
   static Future<void> setAutomation(
       String deviceCode, int lineId,
-      {bool? enabled, double? humidityLimit}) async {
+      {bool? enabled, double? humidityMin, double? humidityMax}) async {
     final res = await http.put(
       Uri.parse('$_base/valves/$deviceCode/automation'),
       headers: _headers,
       body: jsonEncode({
         'line_id': lineId,
         if (enabled != null) 'automation_enabled': enabled,
-        if (humidityLimit != null) 'humidity_limit': humidityLimit,
+        if (humidityMin != null) 'humidity_min': humidityMin,
+        if (humidityMax != null) 'humidity_max': humidityMax,
       }),
     );
     if (res.statusCode != 200) {

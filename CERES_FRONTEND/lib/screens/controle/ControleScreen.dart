@@ -78,7 +78,12 @@ class _ControleScreenState extends State<ControleScreen> {
           final m = Map<String, dynamic>.from(v as Map);
           m['valve_state'] = m['valve_state'] as bool? ?? false;
           m['automation_enabled'] = m['automation_enabled'] as bool? ?? false;
-          m['humidity_limit'] = (m['humidity_limit'] as num?)?.toDouble() ?? 40.0;
+          // Configuração antiga só tem humidity_limit; a faixa equivalente é a
+          // mesma que o servidor usa na migração, para a tela não mostrar um
+          // valor diferente do que está gravado.
+          final limite = (m['humidity_limit'] as num?)?.toDouble() ?? 40.0;
+          m['humidity_min'] = (m['humidity_min'] as num?)?.toDouble() ?? limite;
+          m['humidity_max'] = (m['humidity_max'] as num?)?.toDouble() ?? limite + 3;
           m['line_id'] = m['line_id'] as int? ?? 0;
           return m;
         }).toList();
@@ -156,7 +161,8 @@ class _ControleScreenState extends State<ControleScreen> {
     final int lineId = line['line_id'] as int;
     final bool valveState = line['valve_state'] as bool;
     final bool automationEnabled = line['automation_enabled'] as bool;
-    final double humidityLimit = line['humidity_limit'] as double;
+    final double humidityMin = line['humidity_min'] as double;
+    final double humidityMax = line['humidity_max'] as double;
 
     return HoverCard(
       child: Column(
@@ -233,7 +239,7 @@ class _ControleScreenState extends State<ControleScreen> {
             title: const Text('Ativar automação'),
             subtitle: Text(_modoTemperatura
                 ? 'Indisponível: este equipamento não está medindo umidade'
-                : 'Abre a válvula automaticamente quando a umidade fica abaixo do limite'),
+                : 'O sistema abre e fecha a válvula sozinho, dentro da faixa abaixo'),
             value: automationEnabled && !_modoTemperatura,
             onChanged: _modoTemperatura
                 ? null
@@ -254,32 +260,47 @@ class _ControleScreenState extends State<ControleScreen> {
                   },
           ),
           const SizedBox(height: 8),
-          Text('Limite mínimo de umidade: ${humidityLimit.round()}%',
+          Text('Faixa de umidade: ${humidityMin.round()}% a ${humidityMax.round()}%',
               style: TextStyle(
                   fontWeight: FontWeight.w500,
                   color: _modoTemperatura
                       ? AppColors.textoFraco
                       : AppColors.texto)),
-          Slider(
-            value: humidityLimit,
+          // Um RangeSlider, e não dois controles separados: assim é impossível
+          // arrastar o máximo para baixo do mínimo, que é a configuração que o
+          // servidor recusa por deixar a válvula sem zona morta.
+          RangeSlider(
+            values: RangeValues(humidityMin, humidityMax),
             min: 10,
             max: 80,
-            divisions: 14,
-            label: '${humidityLimit.round()}%',
+            divisions: 70,
+            labels: RangeLabels(
+                '${humidityMin.round()}%', '${humidityMax.round()}%'),
             onChanged: (automationEnabled && !_modoTemperatura)
-                ? (value) {
+                ? (faixa) {
                     setState(() {
                       _busy = true;
-                      line['humidity_limit'] = value;
+                      line['humidity_min'] = faixa.start;
+                      line['humidity_max'] = faixa.end;
                     });
                   }
                 : null,
             onChangeEnd: (automationEnabled && !_modoTemperatura)
-                ? (value) async {
+                ? (faixa) async {
+                    // Mínimo e máximo iguais deixariam a válvula sem zona
+                    // morta; o servidor recusaria, então corrigimos aqui.
+                    final min = faixa.start;
+                    final max = faixa.end > faixa.start ? faixa.end : faixa.start + 1;
                     try {
                       await ApiService.setAutomation(
                           _selectedDeviceCode!, lineId,
-                          humidityLimit: value);
+                          humidityMin: min, humidityMax: max);
+                      if (mounted) {
+                        setState(() {
+                          line['humidity_min'] = min;
+                          line['humidity_max'] = max;
+                        });
+                      }
                     } catch (e) {
                       if (mounted) {
                         ScaffoldMessenger.of(context)
@@ -294,7 +315,7 @@ class _ControleScreenState extends State<ControleScreen> {
           Text(
               _modoTemperatura
                   ? 'O equipamento decide sozinho quando irrigar. O controle manual acima continua funcionando.'
-                  : 'Regra: se a umidade < limite → abre a válvula.',
+                  : 'Abre abaixo de ${humidityMin.round()}%, fecha acima de ${humidityMax.round()}%. Entre os dois, mantém como está.',
               style: const TextStyle(
                   fontSize: 12, color: AppColors.textoFraco)),
         ],

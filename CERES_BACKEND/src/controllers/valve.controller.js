@@ -18,6 +18,8 @@ export async function getValves(req, res) {
         line_id,
         valve_state: false,
         automation_enabled: false,
+        humidity_min: 40.0,
+        humidity_max: 43.0,
         humidity_limit: 40.0,
         device_code,
       }));
@@ -73,34 +75,68 @@ export async function sendValveCommand(req, res) {
 export async function setAutomation(req, res) {
   try {
     const { device_code } = req.params;
-    const { line_id, automation_enabled, humidity_limit } = req.body;
+    const { line_id, automation_enabled, humidity_min, humidity_max, humidity_limit } = req.body;
 
     if (line_id === undefined)
       return res.status(400).json({ error: 'line_id é obrigatório.' });
 
     const [config] = await ValveConfig.findOrCreate({
       where: { device_code, line_id },
-      defaults: { valve_state: false, humidity_limit: 40.0, automation_enabled: false },
+      defaults: {
+        valve_state: false,
+        automation_enabled: false,
+        humidity_min: 40.0,
+        humidity_max: 43.0,
+        humidity_limit: 40.0,
+      },
     });
 
     if (automation_enabled !== undefined) config.automation_enabled = automation_enabled;
-    if (humidity_limit !== undefined) config.humidity_limit = humidity_limit;
+    if (humidity_min !== undefined) config.humidity_min = humidity_min;
+    if (humidity_max !== undefined) config.humidity_max = humidity_max;
+
+    // Aplicativo desatualizado ainda manda o limite único: converte para a
+    // faixa equivalente em vez de recusar, para não travar quem não atualizou.
+    if (humidity_limit !== undefined && humidity_min === undefined && humidity_max === undefined) {
+      config.humidity_limit = humidity_limit;
+      config.humidity_min = humidity_limit;
+      config.humidity_max = humidity_limit + 3;
+    }
+
+    // Máximo abaixo do mínimo não tem zona morta: a válvula abriria e fecharia
+    // na mesma leitura, batendo o atuador. Recusar é melhor que oscilar.
+    if (config.humidity_max <= config.humidity_min) {
+      return res.status(400).json({
+        error: 'humidity_max precisa ser maior que humidity_min.',
+        humidity_min: config.humidity_min,
+        humidity_max: config.humidity_max,
+      });
+    }
+
     await config.save();
     setCfg(device_code, line_id, {
       automation_enabled: config.automation_enabled,
-      humidity_limit: config.humidity_limit,
+      humidity_min: config.humidity_min,
+      humidity_max: config.humidity_max,
     });
 
-    // Publica config de automação para o device (informativo: a decisão de
-    // abrir/fechar é tomada no servidor e enviada como comando 'valve').
+    // A decisão de abrir e fechar é do servidor, sempre. O 'enabled: false'
+    // desliga a automação local do equipamento de propósito: com as duas
+    // ligadas, cada uma decide por um critério e a válvula oscila entre elas.
+    // Quem liga e desliga a automação é o aplicativo, e ela roda aqui.
     publishCommand(device_code, {
       command: 'automation',
       line_id,
-      enabled: config.automation_enabled,
-      humidity_limit: config.humidity_limit,
+      enabled: false,
     });
 
-    res.json({ ok: true, line_id, automation_enabled: config.automation_enabled, humidity_limit: config.humidity_limit });
+    res.json({
+      ok: true,
+      line_id,
+      automation_enabled: config.automation_enabled,
+      humidity_min: config.humidity_min,
+      humidity_max: config.humidity_max,
+    });
   } catch (err) {
     logger.error('setAutomation error:', err);
     res.status(500).json({ error: 'Erro ao salvar automação.' });

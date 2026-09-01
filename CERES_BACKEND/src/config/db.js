@@ -23,9 +23,31 @@ export const sequelize = new Sequelize(
   }
 );
 
+/// Converte a automação de limite único para faixa de mínimo e máximo.
+///
+/// O modelo antigo guardava um humidity_limit e aplicava histerese fixa de 3
+/// pontos no servidor. Reproduzir exatamente esse comportamento é o que evita
+/// que quem já tinha automação configurada veja o ponto de acionamento mudar
+/// sozinho no dia da atualização.
+///
+/// Só toca em linhas com humidity_min nulo, então rodar de novo não faz nada.
+async function migrarFaixaDeUmidade() {
+  const [, meta] = await sequelize.query(`
+    UPDATE valve_configs
+       SET humidity_min = COALESCE(humidity_limit, 40),
+           humidity_max = COALESCE(humidity_limit, 40) + 3
+     WHERE humidity_min IS NULL OR humidity_max IS NULL
+  `);
+  const convertidas = meta?.rowCount ?? 0;
+  if (convertidas > 0) {
+    console.log(`✅ Automação convertida para faixa mín/máx em ${convertidas} linha(s).`);
+  }
+}
+
 export async function connectPostgres() {
   await sequelize.authenticate();
   await sequelize.sync({ alter: true });
+  await migrarFaixaDeUmidade();
   console.log('✅ Postgres conectado e sincronizado.');
 }
 
